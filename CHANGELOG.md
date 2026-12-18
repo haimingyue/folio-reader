@@ -1,5 +1,15 @@
 # Folio Reader
 
+## 1.15.1
+
+This maintenance release switches clean builds to npm and separates the [English overview](https://github.com/haimingyue/folio-reader/blob/1.15.1/README.md) from the [Chinese guide](https://github.com/haimingyue/folio-reader/blob/1.15.1/README.zh-CN.md). No new permissions, account requirements or changes to reading data.
+
+**Optional payment.** Only direct Anki writes require an active Books-Club VIP or SVIP membership. Optional translation uses your own service and may incur fees. Requires Obsidian desktop 1.8.7 or later. The interface is in Simplified Chinese.
+
+**Install or update** by placing the three files below in `.obsidian/plugins/folio-reader/`. Keep your existing `data.json` and reload the plugin.
+
+本次修复社区审核环境的依赖安装兼容性，保留原有阅读数据、摘录格式和会员规则。手动升级请替换 `main.js`、`manifest.json` 和 `styles.css`，保留 `data.json`，再重新加载插件。
+
 ## 1.14.0
 
 Read EPUBs in your vault, collect highlights in chapter order and jump back from Markdown to the original sentence. The interface is in Simplified Chinese. Requires Obsidian desktop 1.8.7 or later.

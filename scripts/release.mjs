@@ -41,6 +41,11 @@ if (process.env.FOLIO_RELEASE_TAG)
 assert.match(manifest.description, /^.{1,249}\.$/);
 assert(manifest.author.trim());
 const readme = text("README.md");
+const chineseGuide = text("README.zh-CN.md");
+const lock = json("package-lock.json");
+assert.equal(lock.packages[""].version, version, "npm lockfile needs updating");
+assert.equal(lock.packages[""].name, id);
+assert.equal(lock.lockfileVersion, 3);
 for (const word of [
   version,
   minAppVersion,
@@ -60,7 +65,7 @@ for (const word of [
 ])
   assert(readme.includes(word), "Missing disclosure: " + word);
 assert(text("CHANGELOG.md").includes("## " + version));
-for (const m of readme.matchAll(/\]\(([^)]+)\)/g)) {
+for (const m of (readme + "\n" + chineseGuide).matchAll(/\]\(([^)]+)\)/g)) {
   const file = m[1].split("#")[0];
   if (file && !/^(?:https?:\/\/|obsidian:\/\/folio-reader\?)/.test(file))
     assert(existsSync(decodeURIComponent(file)), "Broken link: " + file);
@@ -100,18 +105,19 @@ for (const file of readdirSync("src")) {
     "Unexpected Anki write in " + file,
   );
 }
-assert(text("README.md").includes("遗忘并重新激活"), "Missing scheduling disclosure");
+assert(chineseGuide.includes("遗忘并重新激活"), "Missing scheduling disclosure");
 const staticFiles = [
   ".gitignore",
   ".gitattributes",
   "package.json",
-  "pnpm-lock.yaml",
+  "package-lock.json",
   "tsconfig.json",
   "manifest.json",
   "versions.json",
   "styles.css",
   "eslint.config.mjs",
   "README.md",
+  "README.zh-CN.md",
   "CHANGELOG.md",
   "LICENSE",
   "TESTING.md",

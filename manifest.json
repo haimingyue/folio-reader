@@ -1,7 +1,7 @@
 {
   "id": "folio-reader",
   "name": "Folio Reader",
-  "version": "1.14.0",
+  "version": "1.15.1",
   "minAppVersion": "1.8.7",
   "description": "Read EPUB books, highlight text, save bilingual Markdown excerpts with precise backlinks, and create Anki cards.",
   "author": "逃离平庸",

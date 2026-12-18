@@ -1,6 +1,10 @@
-# Folio Reader 1.14.0 测试记录
+# Folio Reader 测试记录
 
-## Books-Club 登录与 Anki 写入权限
+## 1.15.1 发布验证
+
+在空目录使用 Node.js 24 和 npm 11，运行 `npm ci`、`npm run release:local`、`npm run test:https` 和 `npm run test:reader`。将三个附件与同一提交在 Linux 上的构建结果逐一比对。桌面回归使用独立仓库，下面的真实会员测试记录来自 1.14.0。
+
+## 1.14.0 Books-Club 登录与 Anki 写入权限
 
 **真实 SVIP 验证。** 在 Windows 桌面版 Obsidian 1.15.1 中，使用已登录的真实 SVIP 会话、正式会员服务与独立 Anki 测试集合。主卡更新和生词本新增分别通过在线验证。读回确认新增一张生词卡，含释义、音标和加粗目标词的原句。原主卡只追加一条例句，遇词次数从 3 变为 4。重复查找被跳过，旧例句、释义、音标、复习次数及间隔保持原值。测试期间关闭制卡自动翻译。未在日常牌组写入，未实测真实 VIP、会员等级变更或 AnkiWeb 同步。
 
@@ -13,7 +17,7 @@
 | Obsidian 1.8.7 和 1.15.1 | 测试邮箱和短信登录、退出、未登录查重及复制、普通用户和离线拒绝、草稿保留、VIP 新增、SVIP 更新及复核。1.15.1 另验证可选的密钥存储和退出后清除。1.8.7 仅使用会话登录 |
 | 真实 AnkiConnect v6 | 1.15.1 和独立 Anki 26.9.2 测试集合。模拟会员服务交替返回 SVIP 和 VIP。5 次写入各验证 1 次，共 4 条笔记。已存在的主卡片追加例句，并保持原有例句、释义、音标及复习状态。预览和重复提交未消耗额外验证请求 |
 
-可运行 `pnpm run check`、`pnpm run test:https` 和 `node tests/desktop.cjs --anki` 复现本地自动检查。真实账号及独立 Anki 集合的复测单独进行。不要把账号、密钥、验证码、个人书籍或真实集合放入测试文件。
+可运行 `npm run check`、`npm run test:https` 和 `node tests/desktop.cjs --anki` 复现本地自动检查。真实账号及独立 Anki 集合的复测单独进行。不要把账号、密钥、验证码、个人书籍或真实集合放入测试文件。
 
 ## 1.13.0 历史记录
 
@@ -28,7 +32,7 @@
 | AnkiConnect v6 | Obsidian 1.15.1 连接独立 Anki 26.9.2 测试集合。对同一句多次制卡，整句翻译模拟请求合计 1 次。更新主卡后读回 Example，确认写入手改译文并保留旧例句、释义、音标和复习状态。Times 由 3 变为 4，重复提交仍为 4。共 4 条测试笔记 |
 | 摘录与翻译 | 在 1.15.1 回归手动翻译、双语摘录、原文回跳、后台任务、编辑冲突、取消与中断恢复 |
 
-复现时运行 `pnpm run check`。桌面测试使用下文的隔离配置，分别运行 `node tests/desktop.cjs --anki`、`--cloud`、`--bilingual` 和 `--automatic`。其中 `--anki` 使用模拟 AnkiConnect。真实 Anki 测试需另建测试集合，对照发送前后的例句、字段、笔记数量及复习进度。
+复现时运行 `npm run check`。桌面测试使用下文的隔离配置，分别运行 `node tests/desktop.cjs --anki`、`--cloud`、`--bilingual` 和 `--automatic`。其中 `--anki` 使用模拟 AnkiConnect。真实 Anki 测试需另建测试集合，对照发送前后的例句、字段、笔记数量及复习进度。
 
 ## 1.12.0 历史记录
 
@@ -45,7 +49,7 @@
 | 遗忘与激活 | 使用另一个测试集合单独打开重置，服务端实际调用后确认卡片类型和队列变为新卡，间隔为 0。没有将此选项作为默认行为 |
 | 词典 | 1.15.1 上重新导入 ECDICT 770,238 条，验证离线查询、更换和移除。扩展列作为文本处理，不会自动访问图片或音频 |
 
-复现时先运行 `pnpm run check`。按下方说明指向实际 Obsidian 版本，运行 `node tests/desktop.cjs --anki`。该命令使用随机回环端口模拟 Anki，自动化不需要日常牌组。真机复测请使用单独的 Anki 用户和测试笔记，分别核对字段、笔记数量、复习状态。请勿在正式牌组测试重置。详见[设置](docs/anki-settings.png)、[主卡片核对](docs/anki-main.png)、[短语核对](docs/anki-phrase.png)。
+复现时先运行 `npm run check`。按下方说明指向实际 Obsidian 版本，运行 `node tests/desktop.cjs --anki`。该命令使用随机回环端口模拟 Anki，自动化不需要日常牌组。真机复测请使用单独的 Anki 用户和测试笔记，分别核对字段、笔记数量、复习状态。请勿在正式牌组测试重置。详见[设置](docs/anki-settings.png)、[主卡片核对](docs/anki-main.png)、[短语核对](docs/anki-phrase.png)。
 
 ## 1.11.0 历史记录
 
@@ -70,17 +74,17 @@
 先按 [README](README.md) 安装锁定的依赖并构建。浏览器测试默认使用 Chrome，可安装 Playwright Chromium 并设置 `FOLIO_CHROMIUM=bundled`。桌面套件按顺序运行，后两组旧流程使用新装流程产生的样本。不要在同一目录并发运行两套桌面测试。
 
 ```powershell
-pnpm run check
-pnpm run test:https
-pnpm run test:reader
+npm run check
+npm run test:https
+npm run test:reader
 $env:OBSIDIAN_EXE = "D:\qa\Obsidian\Obsidian.exe"
 $env:FOLIO_EXPECT_OBSIDIAN = "1.8.7"
 $env:FOLIO_OBSIDIAN_ASAR = "D:\qa\obsidian-1.8.7.asar"
-pnpm run test:desktop
+npm run test:desktop
 $env:FOLIO_LEGACY_ZIP = "D:\qa\folio-reader-1.3.0.zip"
-pnpm run test:backup
+npm run test:backup
 $env:FOLIO_EPUB = "D:\qa\book.epub"
-pnpm run test:published
+npm run test:published
 $env:FOLIO_ECDICT = "D:\qa\ecdict.csv"
 node tests/desktop.cjs --dictionary
 ```
@@ -181,7 +185,7 @@ node tests/desktop.cjs --dictionary
 
 ## 如何复现
 
-运行 `node tests/desktop.cjs --cloud` 复查手动翻译。设置 `FOLIO_OBSIDIAN_ASAR` 为已安装的 Obsidian 更新包绝对路径，可在独立测试目录加载相同版本，不使用日常仓库。运行 `pnpm run test:https` 时只在测试进程内信任临时生成的回环证书，不更改系统证书存储。
+运行 `node tests/desktop.cjs --cloud` 复查手动翻译。设置 `FOLIO_OBSIDIAN_ASAR` 为已安装的 Obsidian 更新包绝对路径，可在独立测试目录加载相同版本，不使用日常仓库。运行 `npm run test:https` 时只在测试进程内信任临时生成的回环证书，不更改系统证书存储。
 
 离线词典单独运行 `node tests/desktop.cjs --dictionary`。默认用自制样例，另一次进程重启沿用同一测试仓库和配置目录。在运行前将环境变量 `FOLIO_ECDICT` 设为真实 CSV 的路径可以追加全量导入。测试使用 [haimingyue/ECDICT](https://github.com/haimingyue/ECDICT) 的 `ecdict.csv`，Git blob 为 `0e527e22e0e0d22f012b0ed251a8dddd5891773b`，共 66,009,548 字节。导入 770,238 条，跳过 373 条空释义。本机三轮导入约 8 至 16 秒，每轮在重载后按相同顺序查询 4 个词共 20 次，平均约 2.8 至 4.8 毫秒每次。耗时随电脑和词库变化。
 

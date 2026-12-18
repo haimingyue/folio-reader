@@ -1,8 +1,8 @@
 {
   "name": "folio-reader",
-  "version": "1.14.0",
+  "version": "1.15.1",
   "license": "MIT",
-  "packageManager": "pnpm@8.6.0",
+  "packageManager": "npm@11.6.2",
   "private": true,
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -21,21 +21,21 @@
     "epubjs": "0.3.93",
     "jszip": "3.10.1"
   },
-  "pnpm": {
-    "overrides": {
-      "epubjs>@xmldom/xmldom": "0.9.12"
-    }
-  },
   "devDependencies": {
     "@codemirror/view": "6.43.13",
     "@types/node": "22.15.30",
-    "esbuild": "^0.25.0",
+    "esbuild": "0.25.0",
     "eslint": "9.39.5",
     "eslint-plugin-obsidianmd": "0.6.0",
     "obsidian": "1.16.0",
     "playwright": "1.62.1",
     "prettier": "3.5.3",
-    "typescript": "~5.9.3",
+    "typescript": "5.9.3",
     "typescript-eslint": "8.76.0"
+  },
+  "overrides": {
+    "epubjs": {
+      "@xmldom/xmldom": "0.9.12"
+    }
   }
 }
