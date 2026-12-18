@@ -1,0 +1,17 @@
+node_modules/
+main.js
+.test/
+dist/
+*.log
+.obsidian/
+.env
+.env.*
+.pnpm-store/
+.DS_Store
+*.zip
+*.epub
+!tests/fixtures/1.3.0/*.epub
+*.csv
+!docs/sample-ecdict.csv
+data.json
+!tests/fixtures/1.3.0/data.json

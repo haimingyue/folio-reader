@@ -1,0 +1,41 @@
+{
+  "name": "folio-reader",
+  "version": "1.14.0",
+  "license": "MIT",
+  "packageManager": "pnpm@8.6.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "check": "npm run build && npm run lint && npm test && node scripts/release.mjs --check",
+    "release:local": "npm run check && node scripts/release.mjs",
+    "test:backup": "node tests/desktop.cjs --backup",
+    "test:published": "node tests/reader.cjs --published",
+    "test": "node --experimental-strip-types --test --test-isolation=none tests/core.test.mjs tests/selection.test.mjs tests/dictionary.test.mjs tests/cloud.test.mjs tests/automatic.test.mjs tests/anki.test.mjs tests/ankiUpdate.test.mjs tests/examples.test.mjs tests/club.test.mjs",
+    "test:reader": "node tests/reader.cjs",
+    "test:https": "node --experimental-strip-types --test tests/https.test.mjs",
+    "test:desktop": "node tests/desktop.cjs && node tests/desktop.cjs --restore && node tests/desktop.cjs --restart && node tests/desktop.cjs --spread && node tests/desktop.cjs --notes && node tests/desktop.cjs --tools && node tests/desktop.cjs --dictionary && node tests/desktop.cjs --cloud && node tests/desktop.cjs --bilingual && node tests/desktop.cjs --automatic && node tests/desktop.cjs --anki && node tests/desktop.cjs --settings"
+  },
+  "dependencies": {
+    "epubjs": "0.3.93",
+    "jszip": "3.10.1"
+  },
+  "pnpm": {
+    "overrides": {
+      "epubjs>@xmldom/xmldom": "0.9.12"
+    }
+  },
+  "devDependencies": {
+    "@codemirror/view": "6.43.13",
+    "@types/node": "22.15.30",
+    "esbuild": "^0.25.0",
+    "eslint": "9.39.5",
+    "eslint-plugin-obsidianmd": "0.6.0",
+    "obsidian": "1.16.0",
+    "playwright": "1.62.1",
+    "prettier": "3.5.3",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "8.76.0"
+  }
+}

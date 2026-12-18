@@ -1,0 +1,57 @@
+{
+  "version": 2,
+  "auto": true,
+  "folder": "",
+  "size": 19,
+  "serif": false,
+  "pages": true,
+  "adaptive": false,
+  "books": {
+    "73aaccbfdd1783f2895ffe749e8727cfa0e05878553d14f4b276889e9ab4fcb6": {
+      "path": "已移动.epub",
+      "marks": [
+        {
+          "cfi": "epubcfi(/6/2!/4/2,/1:0,/1:7)",
+          "offset": 0,
+          "check": "7d1794e",
+          "text": "一 · 在窗边",
+          "book": "73aaccbfdd1783f2895ffe749e8727cfa0e05878553d14f4b276889e9ab4fcb6",
+          "title": "窗边的阅读札记",
+          "chapter": "一 · 在窗边",
+          "path": "已移动.epub",
+          "color": "honey",
+          "id": "42ce4cc6-3510-42e3-a845-796ab3a94b3d"
+        },
+        {
+          "cfi": "epubcfi(/6/2!/4/4,/1:0,/1:7)",
+          "offset": 7,
+          "check": "8ef0453",
+          "text": "阅读需要耐心。",
+          "book": "73aaccbfdd1783f2895ffe749e8727cfa0e05878553d14f4b276889e9ab4fcb6",
+          "title": "窗边的阅读札记",
+          "chapter": "一 · 在窗边",
+          "path": "已移动.epub",
+          "color": "sky",
+          "id": "d7ef0bbd-789b-4778-9009-7e506f8cb9f7"
+        },
+        {
+          "cfi": "epubcfi(/6/4!/4/20,/1:0,/1:7)",
+          "offset": 436,
+          "check": "8ef0453",
+          "text": "阅读需要耐心。",
+          "book": "73aaccbfdd1783f2895ffe749e8727cfa0e05878553d14f4b276889e9ab4fcb6",
+          "title": "窗边的阅读札记",
+          "chapter": "二 · 重读的意义",
+          "path": "已移动.epub",
+          "color": "rose",
+          "id": "e1b87c3b-fbb2-4d93-8338-b0aa8d8c32b3"
+        }
+      ],
+      "position": {
+        "index": 1,
+        "ratio": 0.4
+      },
+      "note": "另一篇.md"
+    }
+  }
+}
