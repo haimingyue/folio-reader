@@ -65,8 +65,10 @@ module.exports = async (p, dir, name, assert) => {
   const checkFooters = (s, n) => {
     const lines = s.split(/\r?\n/).filter((line) => line.includes("[↩]"));
     assert.equal(lines.length, n);
-    for (const line of lines)
+    for (const line of lines) {
       assert.match(line, /^> .+\S \[↩\]\(obsidian:\/\/folio-reader\?[^()\s]+\)(?: \^folio-[\w-]+)?$/);
+      assert.ok(line.includes("&epub=") && !line.includes("&path="));
+    }
   };
   checkFooters(await p.evaluate(() => window.copiedClip), 1);
   await frame.locator(target).click({ position: { x: 30, y: 15 } });

@@ -810,14 +810,14 @@
 
 /* The inline icon replaces both the label and Obsidian's external-link badge. */
 .is-live-preview
-  .cm-line:has(.cm-link .folio-return)
+  .cm-line:has(.folio-return[data-folio-href])
   .cm-url.external-link:not(:has(~ .cm-link)) {
   display: none;
 }
-.cm-link .folio-return > * {
+.folio-return[data-folio-href] > * {
   pointer-events: none;
 }
-body :is(a.folio-return, .cm-link .folio-return) {
+body :is(a.folio-return, .folio-return[data-folio-href]) {
   display: inline-block;
   position: relative;
   vertical-align: -0.24em;
@@ -832,7 +832,7 @@ body :is(a.folio-return, .cm-link .folio-return) {
   border-radius: 4px;
   cursor: pointer;
 }
-body :is(a.folio-return, .cm-link .folio-return)::before {
+body :is(a.folio-return, .folio-return[data-folio-href])::before {
   content: "";
   position: absolute;
   inset: 0.08em;
@@ -840,7 +840,7 @@ body :is(a.folio-return, .cm-link .folio-return)::before {
   mask: center / contain no-repeat
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5 4 10l5 5M4 10h11a5 5 0 0 1 0 10h-3'/%3E%3C/svg%3E");
 }
-body :is(a.folio-return, .cm-link .folio-return):is(:hover, :focus-visible) {
+body :is(a.folio-return, .folio-return[data-folio-href]):is(:hover, :focus-visible) {
   color: var(--link-color-hover);
   background: var(--background-modifier-hover);
 }

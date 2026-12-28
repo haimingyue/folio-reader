@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate as tick } from "node:timers/promises";
+import { createHash } from "node:crypto";
 import { Automatic } from "../src/automatic.ts";
 import { Cloud, presets } from "../src/cloud.ts";
 import { appendOnce, backfill, defaults, intactSource, quote } from "../src/core.ts";
@@ -274,6 +275,30 @@ test("cancel while waiting on disk or queued behind a local write prevents stale
   write.resolve();
   await tick();
   assert.ok(!db.note.includes("迟到"));
+});
+test("1.15.1 pending receipt resumes against an untouched or explicitly repaired note", async () => {
+  for (const repaired of [false, true]) {
+    const db = sample();
+    db.start();
+    const m = mark(1);
+    db.add(m);
+    await tick();
+    const original = quote(m, m.id).replace("&epub=", "&path=");
+    const receipt = db.storage.get("folio-reader.auto-pending.v1")[0];
+    assert.equal(receipt.digest, createHash("sha256").update(original).digest("hex"));
+    if (!repaired) db.note = db.note.replace("&epub=", "&path=");
+    db.reload();
+    await tick();
+    assert.equal(db.auto.jobs[0].state, "paused");
+    assert.equal(db.calls.length, 1);
+    db.auto.retry(db.auto.jobs[0]);
+    await tick();
+    db.calls[1].answer("续写");
+    await tick();
+    assert.equal(db.auto.jobs[0].state, "done");
+    assert.ok(db.note.includes("续写"));
+    assert.ok(db.note.includes(repaired ? "&epub=" : "&path="));
+  }
 });
 test("unfinished tasks survive reload as paused receipts, repeated retry never sends twice", async () => {
   const db = sample();

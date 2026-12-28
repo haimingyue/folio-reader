@@ -14,6 +14,8 @@ import {
   quote,
   fingerprint,
   link,
+  portableLink,
+  repairExcerptLinks,
   parseLink,
   resolvePath,
   moved,
@@ -61,6 +63,8 @@ const sample = {
 };
 test("lossless locator without plugin data", () => {
   const url = new URL(link(sample));
+  assert.equal(url.searchParams.has("path"), false);
+  assert.equal(url.searchParams.get("epub"), sample.path);
   assert.deepEqual(parseLink(Object.fromEntries(url.searchParams)), {
     book: sample.book,
     path: sample.path,
@@ -68,6 +72,72 @@ test("lossless locator without plugin data", () => {
     check: sample.check,
   });
   assert.ok(!link(sample).includes("("));
+});
+test("old macOS backlinks and portable URLs resolve to the same vault-relative EPUB", () => {
+  const clip = {
+    ...sample,
+    path: "weave/书籍 (卷一) + #1 50% &path=xx.epub",
+    cfi: "epubcfi(/6/12!/4/24,/1:5,/1:18)",
+    chapter: "序言 &path=甲",
+    offset: 1460,
+  };
+  const current = link(clip);
+  const old = current.replace("&epub=", "&path=");
+  const args = (url) => Object.fromEntries(new URL(url).searchParams);
+  assert.ok(!current.includes("&path="));
+  assert.equal(portableLink(old), current);
+  assert.deepEqual(parseLink(args(old)), parseLink(args(current)));
+  assert.equal(parseLink(args(current)).path, clip.path);
+  assert.equal(portableLink(current), current);
+  assert.throws(() => parseLink({ ...args(old), epub: "other.epub" }));
+  assert.throws(() => parseLink({ ...args(current), epub: "../other.epub" }));
+  for (const bad of [
+    old + "&path=bad",
+    old + "&epub=bad",
+    old.replace("v=1", "v=8"),
+    old.replace("weave", ".."),
+    old.replace("folio-reader?", "open?"),
+  ])
+    assert.equal(portableLink(bad), bad);
+});
+test("one-note repair touches only parsed legacy URLs and keeps bilingual content verbatim", () => {
+  const toOld = (s) => s.replace("&epub=", "&path=");
+  const pair = quote(sample, sample.id, "第一段\n第二段 &path=正文").replace(
+    "[↩]",
+    "[返回原文]",
+  );
+  const single = quote({ ...sample, text: "unchanged &epub=data" });
+  const invalid = toOld(single).replace("check=1a4e", "check=wrong");
+  const other = [
+    "---",
+    toOld(single),
+    "---",
+    "~~~",
+    toOld(single),
+    "~~~",
+    "personal &path=note",
+    invalid,
+    single,
+  ].join("\n\n");
+  const note = (a, b) => [other, a, "手写感想", b].join("\n\n").replaceAll("\n", "\r\n");
+  const fixed = repairExcerptLinks(note(toOld(pair), toOld(single)));
+  assert.equal(fixed.count, 2);
+  assert.equal(fixed.text, note(pair, single));
+  assert.deepEqual(repairExcerptLinks(fixed.text), { text: fixed.text, count: 0 });
+  const duplicate = [toOld(pair), toOld(pair)].join("\n\n");
+  assert.deepEqual(repairExcerptLinks(duplicate), { text: duplicate, count: 0 });
+});
+test("legacy links still support duplicate checks and translation without overwriting edits", () => {
+  const single = quote(sample, sample.id).replace("&epub=", "&path=");
+  const note = "## 章节\n\n" + single;
+  assert.equal(appendOnce(note, sample), note);
+  const paired = insertExcerpt(note, sample, sample.id, undefined, "译文");
+  assert.equal(extracts(paired).length, 1);
+  assert.ok(extracts(paired)[0].bilingual);
+  assert.throws(() =>
+    insertExcerpt(note.replace("one", "edit"), sample, sample.id, undefined, "译文"),
+  );
+  assert.throws(() => insertExcerpt(note + "\n> 手写", sample, sample.id, undefined, "译文"));
 });
 test("manual bindings and failed writes stay pinned when the default folder changes", () => {
   const book = { path: sample.path, marks: [], note: "计划.md" };

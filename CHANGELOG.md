@@ -1,5 +1,11 @@
 # Folio Reader
 
+## 1.15.2
+
+Fixed a URI parameter conflict that could cause “Vault not found” when following an EPUB excerpt. Old links open in the current vault, including pop-out windows. An optional command updates recognized legacy links in the active note and supports Undo.
+
+修复点击摘录回链可能出现的“Vault not found”。旧摘录可直接点击，也可在编辑模式运行「修复当前笔记的旧版原文回链」。保留原文、译文和块标识。手动更新时替换 `main.js`、`manifest.json` 和 `styles.css`，保留 `data.json`。
+
 ## 1.15.1
 
 This maintenance release switches clean builds to npm and separates the [English overview](https://github.com/haimingyue/folio-reader/blob/1.15.1/README.md) from the [Chinese guide](https://github.com/haimingyue/folio-reader/blob/1.15.1/README.zh-CN.md). No new permissions, account requirements or changes to reading data.

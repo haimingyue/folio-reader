@@ -8,7 +8,7 @@ Read reflowable EPUB books in an Obsidian desktop vault. Highlight a passage to 
 
 ## Quick start
 
-1. Download the three assets from the [1.15.1 release](https://github.com/haimingyue/folio-reader/releases/tag/1.15.1). Put `main.js`, `manifest.json` and `styles.css` in `.obsidian/plugins/folio-reader/` inside your vault. Restart Obsidian and enable Folio Reader under **Community plugins**. Keep `data.json` when upgrading.
+1. Download the three assets from the [latest release](https://github.com/haimingyue/folio-reader/releases/latest) or extract them from a local build. Put `main.js`, `manifest.json` and `styles.css` in `.obsidian/plugins/folio-reader/` inside your vault. Restart Obsidian and enable Folio Reader under **Community plugins**. Keep `data.json` when upgrading.
 2. Open a DRM-free EPUB in your vault. If another plugin handles EPUBs, use **Folio Reader: 打开 EPUB** in the command palette.
 3. Select a passage and click a color. By default the excerpt goes into a Markdown note next to the book, grouped under a chapter heading. Use **复制摘录** to copy or **插入** to insert it into a different note.
 4. Open the note in Live Preview or Reading view and click ↩. The link still works if you remove the highlight. Keep the original EPUB available.
@@ -16,6 +16,8 @@ Read reflowable EPUB books in an Obsidian desktop vault. Highlight a passage to 
 To report a problem, include the plugin version, desktop OS, Obsidian version and steps to reproduce it with a sample passage. Remove API keys, account details, vault paths and private book content.
 
 ## Reading and excerpts
+
+Since 1.15.2, EPUB links use `epub` for the book's vault-relative path. If an older ↩ link shows “Vault not found”, enable Folio Reader in the vault that contains the book and click the icon in Live Preview or Reading view. To update the links in one note, open it in editing mode and run **Folio Reader: 修复当前笔记的旧版原文回链**. The command is undoable. It leaves other notes and existing Anki cards alone.
 
 Use a two-page spread on a wide screen or scroll through one chapter at a time in a narrow pane. Select a color to save a highlight. Excerpts appear under level-two chapter headings in book order, even if you select a later passage first. Removing a highlight keeps the excerpt and its return link. You can turn off automatic capture, bind a different note, or change the default folder.
 

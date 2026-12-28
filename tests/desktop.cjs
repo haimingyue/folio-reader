@@ -14,6 +14,7 @@ const bilingual = process.argv.includes("--bilingual");
 const automatic = process.argv.includes("--automatic");
 const anki = process.argv.includes("--anki");
 const backup = process.argv.includes("--backup");
+const backlinks = process.argv.includes("--backlinks");
 const practice = tools || dictionary || cloud || bilingual || automatic || anki;
 const root = path.resolve(".test", "run-" + Date.now());
 const dir = path.join(root, "vault"),
@@ -184,6 +185,10 @@ const launch = async (resumeDictionary = false, phase = "") => {
         await require("./anki.cjs")(p, name, assert);
         return;
       }
+      if (backlinks) {
+        await require("./backlinks.cjs")(p, assert);
+        return;
+      }
       if (automatic) {
         await require("./automatic.cjs")(p, name, assert);
         return;
@@ -307,7 +312,11 @@ const launch = async (resumeDictionary = false, phase = "") => {
     await require("./recovery.cjs").run({ dir, root, launch, plug, assert });
     return;
   }
-  if (notes) {
+  if (backlinks) {
+    const fixture = path.resolve("tests", "fixtures", "1.3.0");
+    for (const f of [name, "随笔.md"])
+      fs.copyFileSync(path.join(fixture, f), path.join(dir, f));
+  } else if (notes) {
     const fixture = path.resolve("tests", "fixtures", "1.3.0");
     fs.copyFileSync(path.join(fixture, name), path.join(dir, "已移动.epub"));
     fs.copyFileSync(path.join(fixture, "data.json"), path.join(plug, "data.json"));

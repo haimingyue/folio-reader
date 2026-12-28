@@ -93,6 +93,8 @@ export function checksum(text: string) {
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
   return (hash >>> 0).toString(16);
 }
+// Obsidian can consume "path" as an absolute path while routing an OS URI,
+// before our protocol handler runs. Only store the vault-relative EPUB here.
 export function link({ book, path, cfi, check, offset, section }: Locator) {
   return (
     "obsidian://" +
@@ -101,7 +103,7 @@ export function link({ book, path, cfi, check, offset, section }: Locator) {
     new URLSearchParams({
       v: "1",
       book,
-      path,
+      epub: path,
       cfi,
       check,
       ...(offset === undefined ? {} : { offset: String(offset) }),
@@ -112,9 +114,11 @@ export function link({ book, path, cfi, check, offset, section }: Locator) {
   );
 }
 export function parseLink(args: Record<string, string>): Locator {
-  const { v, book, path, cfi, check } = args;
+  const { v, book, cfi, check } = args;
+  const path = args.epub ?? args.path;
   if (
     v !== "1" ||
+    (args.epub !== undefined && args.path !== undefined) ||
     !/^[a-f0-9]{64}$/.test(book) ||
     !localPath(path) ||
     !/\.epub$/i.test(path) ||
@@ -180,6 +184,23 @@ function translatedQuote(
     key
   );
 }
+// Only for Folio-generated strings. Quote bodies escape "&" and URI values
+// are percent-encoded, so only the generated parameter can match.
+function withLegacyPath(generated: string) {
+  return generated.replace("&epub=", "&path=");
+}
+export function portableLink(href: string) {
+  if (!href.startsWith("obsidian://" + protocol + "?") || !href.includes("&path="))
+    return href;
+  const params = new URL(href).searchParams;
+  if (params.has("epub") || params.getAll("path").length !== 1) return href;
+  try {
+    parseLink(Object.fromEntries(params));
+    return href.replace("&path=", "&epub=");
+  } catch {
+    return href;
+  }
+}
 export function quote(c: Clip, id?: string, translation?: string) {
   const text = escapeText(c.text.trim())
     .split(/\r?\n/)
@@ -189,6 +210,15 @@ export function quote(c: Clip, id?: string, translation?: string) {
   return translation === undefined
     ? original + (id ? " ^folio-" + id : "")
     : translatedQuote(original, id, translation, "\n");
+}
+// Keep the exact pre-1.15.2 representation for pending translation receipts.
+export function legacySourceQuote(c: Clip, id?: string) {
+  return withLegacyPath(quote(c, id));
+}
+function matchesSource(raw: string, c: Clip, id?: string) {
+  const text = raw.replace(/\r\n/g, "\n");
+  const expected = quote(c, id);
+  return text === expected || text === withLegacyPath(expected);
 }
 // Use the numeric spine step and full range start. Older links have no text offset.
 function cfiKey(cfi: string) {
@@ -228,6 +258,8 @@ function chapterKey(loc: Locator, heading: string) {
 type Extract = {
   start: number;
   end: number;
+  urlStart: number;
+  url: string;
   raw: string;
   loc: Locator;
   heading: string;
@@ -343,6 +375,8 @@ export function extracts(note: string, readPairs = false) {
       out.push({
         start,
         end,
+        urlStart: start + found.index + found[0].indexOf(url),
+        url,
         raw,
         loc,
         heading,
@@ -356,6 +390,21 @@ export function extracts(note: string, readPairs = false) {
     }
   }
   return out.filter((item) => !item.id || !ambiguous.has(item.id));
+}
+// Explicit, undoable repair of one note. Keep every byte outside the URL,
+// including legacy labels, line endings, block IDs and user-edited translations.
+export function repairExcerptLinks(note: string) {
+  let result = "",
+    at = 0,
+    count = 0;
+  for (const { urlStart, url } of extracts(note)) {
+    const next = portableLink(url);
+    if (next === url) continue;
+    result += note.slice(at, urlStart) + next;
+    at = urlStart + url.length;
+    count++;
+  }
+  return { text: result + note.slice(at), count };
 }
 // Only exact chapter headings immediately above Folio quotes belong to the list.
 // Custom headings, free text, code fences and excerpts from another book delimit it.
@@ -418,7 +467,7 @@ export function intactSource(note: string, source: Mark) {
   const item = extracts(note).find((entry) => entry.id === source.id);
   if (!item || item.bilingual) return;
   const raw = note.slice(item.start, item.end);
-  if (raw.replace(/\r\n/g, "\n") === quote(source, source.id)) return item;
+  if (matchesSource(raw, source, source.id)) return item;
 }
 
 export function backfill(note: string, source: Mark, translation: string) {
@@ -427,7 +476,8 @@ export function backfill(note: string, source: Mark, translation: string) {
   // Insertion already sorted the excerpts. Only patch this exact block so a
   // later edit elsewhere in the note cannot be reordered by a network reply.
   const eol = note.includes("\r\n") ? "\r\n" : "\n";
-  const pair = quote(source, source.id, translation).replace(/\n/g, eol);
+  const original = item.raw.slice(0, -(" ^folio-" + source.id).length);
+  const pair = translatedQuote(original, source.id, translation, eol);
   return note.slice(0, item.start) + pair + note.slice(item.end);
 }
 
@@ -449,11 +499,13 @@ export function insertExcerpt(
     const existing = matches[0];
     if (existing) {
       if (existing.bilingual) throw Error("这条摘录已有译文，请直接在笔记中编辑");
-      if (existing.raw !== quote(c, existing.id).replace(/\n/g, eol))
+      if (!matchesSource(existing.raw, c, existing.id))
         throw Error("原文或回链已修改，请在笔记中手动添加译文");
       return addTranslation(note, existing, translation);
     }
-    if (note.includes(link(c))) throw Error("检测到不完整或有歧义的摘录，请检查原文和译文边界");
+    const url = link(c);
+    if (note.includes(url) || note.includes(withLegacyPath(url)))
+      throw Error("检测到不完整或有歧义的摘录，请检查原文和译文边界");
   } else if (id && matches.length) return sortExcerpts(note, c.book);
   const last = items.at(-1);
   const same = items

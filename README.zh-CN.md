@@ -6,7 +6,7 @@
 
 **桌面版 Obsidian 1.8.7 及以上，简体中文界面。** 阅读、摘录、离线查词和编辑卡片草稿无需账号。直接发送或更新 Anki 卡片需要在线验证 Books-Club VIP 或 SVIP。自配云端翻译可能另行收费。
 
-[下载 1.15.1](https://github.com/haimingyue/folio-reader/releases/tag/1.15.1) · [安装](#安装) · [使用与恢复](RESTORE.md) · [版本说明](CHANGELOG.md) · [反馈问题](https://github.com/haimingyue/folio-reader/issues)
+[下载正式版](https://github.com/haimingyue/folio-reader/releases/latest) · [安装](#安装) · [使用与恢复](RESTORE.md) · [版本说明](CHANGELOG.md) · [反馈问题](https://github.com/haimingyue/folio-reader/issues)
 
 ![EPUB highlights and their Markdown excerpts in adjacent panes](docs/side-by-side.png)
 
@@ -26,10 +26,16 @@
 
 ## 安装
 
-1. 从 [1.15.1 正式版](https://github.com/haimingyue/folio-reader/releases/tag/1.15.1) 下载 `main.js`、`manifest.json` 和 `styles.css`，放入目标仓库的 `.obsidian/plugins/folio-reader/`。如果仓库使用了自定义配置目录，请相应替换 `.obsidian`。升级前按[恢复指引](RESTORE.md)备份，保留原有 `data.json`。
+1. 从[最新正式版](https://github.com/haimingyue/folio-reader/releases/latest)下载或从本地安装包解压 `main.js`、`manifest.json` 和 `styles.css`，放入目标仓库的 `.obsidian/plugins/folio-reader/`。如果仓库使用了自定义配置目录，请相应替换 `.obsidian`。升级前按[恢复指引](RESTORE.md)备份，保留原有 `data.json`。
 2. 检查 `.obsidian/plugins/folio-reader/manifest.json`、`main.js` 和 `styles.css` 在同一层。请勿再套一层同名文件夹。
 3. 重启 Obsidian，在「设置 → 第三方插件」中启用 **Folio Reader**。如果列表没有刷新，请重新加载插件列表。若另一个阅读器已占用 EPUB 类型，可以在命令面板运行「Folio Reader：打开 EPUB」。
 4. 把无 DRM 的 EPUB 放进仓库。点击文件打开。如果文件列表隐藏了 EPUB，可使用上述命令。
+
+## 点击 ↩ 提示 Vault not found
+
+从 1.15.2 起，新回链用 `epub` 保存书籍在仓库内的相对路径。请在存有这本书的仓库启用 Folio Reader，在实时预览或阅读视图点旧摘录的 ↩。打开笔记不会自动改写原文或回链。
+
+如需更新旧链接，请在编辑模式打开那篇笔记，按 `Cmd + P`（Windows 用 `Ctrl + P`），运行「Folio Reader：修复当前笔记的旧版原文回链」。它只替换能识别的旧摘录链接中的 `path` 参数名，保留原文、译文和块标识。可用 `Cmd + Z` 或 `Ctrl + Z` 撤销。已复制到其他应用或写入 Anki 的链接不会随笔记自动更新。
 
 ## 阅读与翻页
 

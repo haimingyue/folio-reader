@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { list, record } from "./shape.ts";
 import type { App, TFile } from "obsidian";
 import { explanation, type Cloud, type Profile } from "./cloud.ts";
-import { quote, type Library, type Mark } from "./core.ts";
+import { legacySourceQuote, type Library, type Mark } from "./core.ts";
 import { classify, type SelectionInfo } from "./selection.ts";
 
 const consentKey = "folio-reader.auto-consent.v1";
@@ -45,7 +45,8 @@ type IO = {
 };
 
 function digest(mark: Mark) {
-  return createHash("sha256").update(quote(mark, mark.id)).digest("hex");
+  // Receipts must survive upgrades, including the URI key change in 1.15.2.
+  return createHash("sha256").update(legacySourceQuote(mark, mark.id)).digest("hex");
 }
 function destination({ provider, endpoint, model }: Profile): Profile {
   return { provider, endpoint, model };

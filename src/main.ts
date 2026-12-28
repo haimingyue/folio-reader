@@ -1,5 +1,6 @@
 import {
   App,
+  Component,
   FileSystemAdapter,
   FuzzySuggestModal,
   MarkdownView,
@@ -25,7 +26,9 @@ import {
   localPath,
   moved,
   parseLink,
+  portableLink,
   protocol,
+  repairExcerptLinks,
   defaultPath,
   loadLibrary,
   matchesNote,
@@ -78,7 +81,7 @@ const footers = new MatchDecorator({
       Decoration.mark({
         class: "folio-return",
         attributes: {
-          "data-folio-href": href,
+          "data-folio-href": portableLink(href),
           role: "link",
           tabindex: "0",
           ...returnAttrs,
@@ -107,6 +110,23 @@ const excerptView = ViewPlugin.fromClass(
   },
   { decorations: (plugin) => plugin.decorations },
 );
+
+// Reading view uses an anchor. CodeMirror may wrap the decorated icon in
+// .cm-link, or put both classes on the same node, depending on the editor.
+function returnHref(ev: Event) {
+  const target = ev.target as HTMLElement | null;
+  const selector = ".folio-return[data-folio-href]";
+  const icon =
+    target?.closest?.<HTMLElement>(selector) ??
+    target?.closest?.(".cm-link")?.querySelector<HTMLElement>(selector);
+  const anchor = target?.closest?.("a");
+  const prefix = "obsidian://" + protocol + "?";
+  return [
+    icon?.dataset.folioHref,
+    anchor?.getAttribute("href"),
+    anchor?.getAttribute("data-href"),
+  ].find((href) => href?.startsWith(prefix));
+}
 
 export function warn(error: unknown) {
   new Notice(error instanceof Error ? error.message : String(error), 5500);
@@ -282,6 +302,13 @@ export default class Folio extends Plugin {
         'a[href^="obsidian://folio-reader?"]',
       )) {
         if (a.textContent !== "↩" && a.textContent !== "返回原文") continue;
+        // Also protect the native "copy link" and "open link" actions.
+        const href = a.getAttribute("href") ?? "";
+        const next = portableLink(href);
+        if (next !== href) {
+          a.setAttribute("href", next);
+          if (a.getAttribute("data-href") === href) a.setAttribute("data-href", next);
+        }
         a.addClass("folio-return");
         a.setAttrs(returnAttrs);
       }
@@ -347,6 +374,17 @@ export default class Folio extends Plugin {
       },
     });
     this.addCommand({
+      id: "repair-excerpt-links",
+      name: "修复当前笔记的旧版原文回链",
+      editorCallback: (ed) => {
+        const { text, count } = repairExcerptLinks(ed.getValue());
+        if (count) updateEditor(ed, text);
+        new Notice(
+          count ? "已修复 " + count + " 条原文回链，可撤销" : "没有需要修复的旧版回链",
+        );
+      },
+    });
+    this.addCommand({
       id: "sort-excerpts",
       name: "按章节分组并按书中顺序整理当前笔记的摘录",
       editorCallback: (ed) => {
@@ -401,47 +439,37 @@ export default class Folio extends Plugin {
       }
     }
     this.registerObsidianProtocolHandler(protocol, (p) => follow({ ...p }));
-    const liveLink = (ev: Event) =>
-      (ev.target as HTMLElement)?.closest?.<HTMLElement>(
-        ".is-live-preview .cm-link .folio-return",
-      )?.dataset.folioHref;
-    // Keep the editor from expanding the URL between pointer down and click.
-    this.registerDomEvent(
-      activeDocument,
-      "mousedown",
-      (ev) => {
-        if (ev.button === 0 && liveLink(ev)) {
-          ev.preventDefault();
-          ev.stopImmediatePropagation();
-        }
-      },
-      true,
-    );
-    this.registerDomEvent(
-      activeDocument,
-      "keydown",
-      (ev) => {
-        if (ev.key !== "Enter" || !liveLink(ev)) return;
-        ev.preventDefault();
-        ev.stopImmediatePropagation();
-        (ev.target as HTMLElement).click();
-      },
-      true,
-    );
-    // Resolve in this vault even if another vault was most recently active.
-    this.registerDomEvent(
-      activeDocument,
-      "click",
-      (ev) => {
-        const a = (ev.target as HTMLElement)?.closest?.("a");
-        const href = liveLink(ev) || a?.getAttribute("data-href") || a?.getAttribute("href");
-        if (!href?.startsWith("obsidian://" + protocol + "?")) return;
-        ev.preventDefault();
-        ev.stopImmediatePropagation();
+    // Capture before document/editor handlers can hand an old URI to the OS.
+    // Suppress mouse down/up but navigate only once, on click or Enter.
+    const handle = (ev: MouseEvent | KeyboardEvent) => {
+      if ("key" in ev ? ev.key !== "Enter" : ev.button !== 0) return;
+      const href = returnHref(ev);
+      if (!href) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      if (ev.type === "click" || ev.type === "keydown")
         follow(Object.fromEntries(new URL(href).searchParams));
-      },
-      true,
+    };
+    const windows = new Map<Window, Component>();
+    const listen = (win: Window) => {
+      if (this.disposed || windows.has(win)) return;
+      const events = this.addChild(new Component());
+      windows.set(win, events);
+      for (const type of ["mousedown", "mouseup", "click", "keydown"] as const)
+        events.registerDomEvent(win, type, handle, true);
+    };
+    listen(ws.rootSplit.win);
+    this.registerEvent(ws.on("window-open", (_, win) => listen(win)));
+    this.registerEvent(
+      ws.on("window-close", (_, win) => {
+        const events = windows.get(win);
+        if (events) this.removeChild(events);
+        windows.delete(win);
+      }),
     );
+    ws.onLayoutReady(() => {
+      if (!this.disposed) ws.iterateAllLeaves((leaf) => listen(leaf.getContainer().win));
+    });
   }
   onunload() {
     this.disposed = true;
