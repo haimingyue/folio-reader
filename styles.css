@@ -1090,3 +1090,31 @@ body a.folio-return::after {
   width: 100%;
   margin-top: 14px;
 }
+
+.folio-merge-preview {
+  max-height: 44vh;
+  overflow-y: auto;
+  margin: var(--size-4-3) 0;
+  overflow-wrap: anywhere;
+}
+.folio-merge-preview details {
+  padding: var(--size-4-2) 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.folio-merge-preview summary {
+  cursor: pointer;
+  font-size: var(--font-ui-small);
+}
+.folio-merge-preview details p {
+  white-space: pre-wrap;
+  padding-inline-start: var(--size-4-3);
+  border-inline-start: 2px solid var(--interactive-accent);
+}
+.folio-merge-preview .mod-warning {
+  color: var(--text-warning);
+  margin-bottom: var(--size-4-2);
+}
+.notice .folio-undo {
+  font-size: var(--font-ui-small);
+  padding-inline: var(--size-4-3);
+}

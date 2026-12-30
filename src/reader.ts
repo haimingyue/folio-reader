@@ -296,7 +296,10 @@ export class Reader extends FileView {
         if (t) void this.render(book.spine.indexOf(t.path), 0, t.anchor).catch(warn);
         return;
       }
-      for (const [mark, r] of sheet.visible) {
+      // A nested word should still be accessible inside an outer highlight.
+      for (const [mark, r] of [...sheet.visible].sort(
+        ([a], [b]) => a.text.length - b.text.length,
+      )) {
         if (
           Array.from(r.getClientRects()).some(
             (b) =>
@@ -439,6 +442,21 @@ export class Reader extends FileView {
         data.auto,
       );
       item("双语自动摘录", () => this.host.toggleBilingual(), this.host.automatic.enabled);
+      item(
+        "自动合并重叠摘录",
+        () => {
+          data.merge = !data.merge;
+        },
+        data.merge,
+      );
+      if (data.merge)
+        item(
+          "本书也合并首尾相邻的摘录",
+          () => {
+            b.mergeAdjacent = !b.mergeAdjacent;
+          },
+          !!b.mergeAdjacent,
+        );
       item("双语摘录任务…", () => this.host.showTasks());
       menu.addSeparator();
       item(b.note ? "已绑定 · " + b.note : "绑定已有笔记…", () => this.host.bind(b));
@@ -711,7 +729,13 @@ export class Reader extends FileView {
     if (!this.book || loc.book !== this.book.hash) throw Error("原书版本不一致");
     await this.render(chapterOf(loc.cfi), 0, "", loc);
   }
-  private paint() {
+  ranges(cfi: string) {
+    const index = chapterOf(cfi);
+    const sheet = [this.left, this.right].find((s) => s?.index === index);
+    if (this.book && this.record && sheet && !this.busy)
+      return this.book.ranges(index, sheet.doc, this.record.path);
+  }
+  paint() {
     this.left.paint(this.book!, this.record!.marks, this.hiddenMarks);
     this.right?.paint(this.book!, this.record!.marks, this.hiddenMarks);
   }
@@ -765,15 +789,25 @@ export class Reader extends FileView {
     colors.forEach((color, i) => {
       const btn = button(swatches, "", colorNames[i], () => {
         if (!pop.isConnected || panel.hidden) return;
-        if (existing) existing.color = color;
-        else {
+        if (existing) {
+          const previous = { ...existing };
+          existing.color = color;
+          if (host.data.merge && previous.color !== color && existing.pending === undefined)
+            host.mergeHighlight(
+              b,
+              existing,
+              this.book!.ranges(sheet.index, sheet.doc, b.path),
+              previous,
+            );
+        } else {
           const m: Mark = { ...c, color, id: crypto.randomUUID() };
           b.marks.push(m);
           b.marks.sort(compareSource);
           if (host.data.auto) {
             m.pending = b.note || "";
             void host.enqueue(b, m, undefined, host.automatic.ticket(info.kind));
-          }
+          } else if (host.data.merge)
+            host.mergeHighlight(b, m, this.book!.ranges(sheet.index, sheet.doc, b.path));
         }
         close();
         this.paint();

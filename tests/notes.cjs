@@ -184,7 +184,9 @@ module.exports = async (p, assert) => {
     const clip = await p.evaluate(() => window.clip);
     assert.ok(clip.includes(phrase + " [↩]("));
     const params = new URL(clip.match(/\((obsidian:\/\/folio-reader\?[^)]+)\)/)[1]).searchParams;
-    for (const k of ["book", "path", "cfi", "check", "chapter"])
+    assert.equal(params.get("epub"),record.marks[0].path);
+    assert.equal(params.has("path"),false);
+    for (const k of ["book", "cfi", "check", "chapter"])
       assert.equal(params.get(k), record.marks[0][k]);
     await openManual();
     await p.waitForTimeout(350);

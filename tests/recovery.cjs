@@ -125,7 +125,10 @@ exports.verify = async (p, phase, assert) => {
   const href = read(fixture, "另一篇.md")
     .toString()
     .match(/obsidian:\/\/folio-reader[^)]+/)[0];
-  const link = old.and(p.locator('a[href="' + href + '"]')).first();
+  // From 1.15.2 the reading view rewrites only the rendered URL. The legacy
+  // Markdown stays identical so that the older version can still use it.
+  const displayed = modern ? href.replace("&path=", "&epub=") : href;
+  const link = old.and(p.locator('a[href="' + displayed + '"]')).first();
   await link.click();
   await p.waitForFunction(() =>
     [...document.querySelectorAll(".folio-stage iframe")].some((el) => {
@@ -200,7 +203,7 @@ exports.verify = async (p, phase, assert) => {
       await app.workspace.revealLeaf(review);
     });
     const newLink = old.first();
-    assert.notEqual(await newLink.getAttribute("href"), href);
+    assert.notEqual(await newLink.getAttribute("href"), displayed);
     await newLink.click();
     await p.waitForFunction(() =>
       [...document.querySelectorAll(".folio-stage iframe")].some((el) => {

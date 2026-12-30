@@ -59,6 +59,17 @@ const { chromium } = require("playwright"),
         r.setStart(ps[1].firstChild, 2);
         r.setEnd(ps[2].lastChild, 3);
         const cross = book.selection(0, r);
+        const positions = book.ranges(0, doc, "example.epub");
+        const head=r.cloneRange();
+        head.setEnd(ps[2].firstChild,3);
+        const tail=r.cloneRange();
+        tail.setStart(ps[2].firstChild,1);
+        const left=positions.resolve(book.selection(0,head));
+        const right=positions.resolve(book.selection(0,tail));
+        const merged=positions.union(left,right);
+        const unionCorrect=merged.cfi===cross.cfi && merged.check===cross.check &&
+          merged.text===cross.text && merged.offset===cross.offset &&
+          book.range(doc,merged,0).toString()===r.toString();
         doc.body.replaceChildren(await book.chapter(1, doc));
         const target = doc.querySelector("[data-anchor=second]");
         r.selectNodeContents(target);
@@ -77,6 +88,7 @@ const { chromium } = require("playwright"),
         const range = restored.range(doc, loc, 1);
         return {
           splitCorrect,
+          unionCorrect,
           safe,
           img,
           correct: range.startContainer.parentElement.dataset.anchor,
@@ -88,6 +100,7 @@ const { chromium } = require("playwright"),
       }, data.toString("base64"));
       console.log(result);
       assert.equal(result.correct, "second");
+      assert.ok(result.unionCorrect,"Cross-paragraph range must preserve the exact CFI, checksum, offset and text");
       assert.equal(result.path, "文 库/甲 + (乙).epub");
       assert.ok(
         result.splitCorrect && result.safe && result.img && result.cross && result.nav === 2,

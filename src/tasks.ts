@@ -25,7 +25,7 @@ export function confirmAutomatic(host: Folio) {
   address.createEl("strong", { text: presets[p.provider].name + " · " + p.model });
   address.createDiv({ text: p.endpoint });
   content.createEl("p", {
-    text: "只发送英文选文和必要的请求参数。单词不附上下文，不发送书名、回链或笔记。中文、混排和历史摘录不会自动翻译。",
+    text: "新高亮与旧摘录合并时，会发送合并后的整段英文，可能包含本次选区之外的原文。单词不附上下文，不发送书名、回链或笔记。中文、混排和手动整理历史摘录不会自动翻译。",
   });
   content.createEl("p", {
     text: "每条请求可能产生费用。关闭后会停止待发任务，已发出的请求仍可能计费。切换服务、地址或模型后需重新确认。",

@@ -15,7 +15,8 @@ const automatic = process.argv.includes("--automatic");
 const anki = process.argv.includes("--anki");
 const backup = process.argv.includes("--backup");
 const backlinks = process.argv.includes("--backlinks");
-const practice = tools || dictionary || cloud || bilingual || automatic || anki;
+const merge = process.argv.includes("--merge");
+const practice = tools || dictionary || cloud || bilingual || automatic || anki || merge;
 const root = path.resolve(".test", "run-" + Date.now());
 const dir = path.join(root, "vault"),
   profile = path.join(root, "obsidian"),
@@ -62,7 +63,9 @@ const launch = async (resumeDictionary = false, phase = "") => {
     const p = ctx.pages()[0];
     await ctx.setOffline(true);
     p.on("pageerror", (e) => console.log("pageerror", e.stack?.slice(0, 800)));
+    const startupFailures = [];
     p.on("console", (m) => {
+      if (m.text().includes("Plugin failure: folio-reader")) startupFailures.push(m.text().slice(0,420));
       if (!m.text().includes("Blocked script")) console.log("console", m.text().slice(0, 420));
     });
     await p.waitForFunction(
@@ -124,6 +127,7 @@ const launch = async (resumeDictionary = false, phase = "") => {
       });
     }
     assert.equal(await p.evaluate(() => navigator.onLine), false);
+    assert.deepEqual(startupFailures, [], "Folio Reader failed during startup");
     const outgoing = [];
     p.on("request", (r) => {
       if (/^https?:/.test(r.url())) outgoing.push(new URL(r.url()).origin);
@@ -158,6 +162,7 @@ const launch = async (resumeDictionary = false, phase = "") => {
           "Anki 制卡",
           "双语自动摘录",
           "高亮即摘录",
+          "自动合并重叠摘录",
           "默认摘录文件夹",
           "备份与恢复",
         ])
@@ -187,6 +192,10 @@ const launch = async (resumeDictionary = false, phase = "") => {
       }
       if (backlinks) {
         await require("./backlinks.cjs")(p, assert);
+        return;
+      }
+      if (merge) {
+        await require("./merge.cjs")(p, name, assert);
         return;
       }
       if (automatic) {

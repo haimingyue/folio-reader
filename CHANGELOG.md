@@ -1,5 +1,11 @@
 # Folio Reader
 
+## 1.16.0
+
+Overlapping automatic EPUB excerpts now merge by source position. Extend a highlight to update its quote and backlink, keep different highlight colors, and undo a merge. Preview cleanup of older excerpts in one note at a time. Edited originals and competing block references are protected.
+
+支持智能合并重叠摘录、保留不同颜色的高亮、撤销合并。扩选时同步更新原文与回链。通过「整理当前笔记中的重复摘录」预览并整理旧笔记，保护手改内容及块引用。双语自动摘录可为合并后的英文重新翻译。修复恢复工作区时插件可能加载失败的问题。
+
 ## 1.15.2
 
 Fixed a URI parameter conflict that could cause “Vault not found” when following an EPUB excerpt. Old links open in the current vault, including pop-out windows. An optional command updates recognized legacy links in the active note and supports Undo.

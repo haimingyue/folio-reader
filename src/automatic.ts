@@ -42,6 +42,7 @@ type IO = {
   check: (job: Work) => Promise<boolean>;
   fill: (job: Work, answer: string, valid: () => boolean) => Promise<boolean>;
   warn: (message: string) => void;
+  recover?: (book: string, path: string, id: string) => Promise<Mark | undefined>;
 };
 
 function digest(mark: Mark) {
@@ -76,6 +77,7 @@ export function english(kind: SelectionInfo["kind"]) {
 // Only local receipts survive a restart. They point to existing marks, never
 // contain another copy of the passage or an API key, and never start a request.
 export class Automatic {
+  private expanded = false;
   private consent?: Profile;
   private version = 0;
   private closed = false;
@@ -93,8 +95,10 @@ export class Automatic {
     this.io = io;
     try {
       const saved: unknown = store.loadLocalStorage?.(consentKey);
-      if (isProfile(saved) && same(saved, cloud.current())) this.consent = destination(saved);
-      else if (saved) store.saveLocalStorage(consentKey, null);
+      if (isProfile(saved) && same(saved, cloud.current())) {
+        this.consent = destination(saved);
+        this.expanded = "expanded" in saved && saved.expanded === true;
+      } else if (saved) store.saveLocalStorage(consentKey, null);
       const pending: unknown = store.loadLocalStorage?.(pendingKey);
       if (list(pending)) for (const receipt of pending) this.restore(receipt);
     } catch {
@@ -118,10 +122,35 @@ export class Automatic {
       !isProfile(r.target)
     )
       return;
+    const receipt: Receipt = {
+      book: r.book,
+      id: r.id,
+      path: r.path,
+      epub: r.epub,
+      digest: r.digest,
+      target: r.target,
+    };
     const mark = this.data.books[r.book]?.marks?.find((m) => m.id === r.id);
-    if (!mark || mark.book !== r.book || this.jobs.some((j) => j.source.id === mark.id)) return;
+    if (mark && this.resume(receipt, mark)) return;
+    // A merged excerpt may span several independently colored marks. Re-read
+    // the original only if its entire saved digest matches this local receipt.
+    void this.io
+      .recover?.(receipt.book, receipt.path, receipt.id)
+      .then((source) => {
+        if (source && !this.closed && this.resume(receipt, source)) this.notify();
+      })
+      .catch(() => {
+        /* A missing or edited note is never retried automatically. */
+      });
+  }
+  private resume(r: Receipt, mark: Mark) {
+    if (
+      mark.book !== r.book ||
+      this.jobs.some((j) => j.source.id === mark.id && j.path === r.path)
+    )
+      return false;
     const source = { ...mark, path: r.epub };
-    if (digest(source) !== r.digest || !english(classify(source.text).kind)) return;
+    if (digest(source) !== r.digest || !english(classify(source.text).kind)) return false;
     this.jobs.push({
       source,
       path: r.path,
@@ -129,6 +158,7 @@ export class Automatic {
       state: "paused",
       message: "上次任务未完成，未自动重发。重试可能再次计费。",
     });
+    return true;
   }
   get enabled() {
     return !this.closed && same(this.consent, this.cloud.current());
@@ -142,11 +172,12 @@ export class Automatic {
     )
       throw Error("请先开启高亮即摘录，并核对当前翻译服务和密钥。");
     try {
-      this.store.saveLocalStorage(consentKey, destination(approved));
+      this.store.saveLocalStorage(consentKey, { ...destination(approved), expanded: true });
     } catch {
       throw Error("无法保存确认信息，请检查 Obsidian 版本和本机存储。");
     }
     this.consent = destination(approved);
+    this.expanded = true;
     this.notify();
   }
   disable() {
@@ -167,12 +198,44 @@ export class Automatic {
   ticket(kind: SelectionInfo["kind"]) {
     if (this.enabled && this.data.auto && english(kind)) return this.version;
   }
+  accepts(ticket: number | undefined, mark: Pick<Mark, "text">, expanded: boolean) {
+    return (
+      ticket !== undefined &&
+      ticket === this.ticket(classify(mark.text).kind) &&
+      (!expanded || this.expanded)
+    );
+  }
+  needsExpandedConsent(ticket: number, merged: Pick<Mark, "text" | "cfi">, selection: Mark) {
+    return (
+      merged.cfi !== selection.cfi && !this.expanded && this.accepts(ticket, merged, false)
+    );
+  }
+  supersede(path: string, ids: Set<string>) {
+    let changed = false;
+    for (let i = this.jobs.length - 1; i >= 0; i--) {
+      const job = this.jobs[i];
+      if (
+        job.path !== path ||
+        !ids.has(job.source.id) ||
+        (job.state === "conflict" && job.result)
+      )
+        continue;
+      const controller = this.active.get(job);
+      this.active.delete(job);
+      controller?.abort();
+      this.jobs.splice(i, 1);
+      changed = true;
+    }
+    if (changed) this.schedule();
+  }
   submit(ticket: number, mark: Mark, file: TFile) {
     if (
       ticket === undefined ||
       ticket !== this.ticket(classify(mark.text).kind) ||
       !this.consent ||
-      this.jobs.some((j) => j.source.id === mark.id)
+      this.jobs.some(
+        (j) => j.source.id === mark.id && j.path === file.path && j.state !== "conflict",
+      )
     )
       return;
     this.jobs.unshift({

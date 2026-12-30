@@ -28,7 +28,7 @@ test("1.3.0 settings, progress, binding, colors and links remain readable", asyn
     readFileSync(new URL("./fixtures/1.3.0/" + encodeURIComponent(name), import.meta.url));
   const original = JSON.parse(fixture("data.json"));
   const data = loadLibrary(structuredClone(original));
-  assert.deepEqual(data, original);
+  assert.deepEqual(data, { ...original, merge:true });
   const hash = await fingerprint(Uint8Array.from(fixture("窗边 + (测试) #1.epub")).buffer);
   const b = data.books[hash];
   assert.equal(b.note, "另一篇.md");

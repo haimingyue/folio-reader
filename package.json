@@ -1,6 +1,6 @@
 {
   "name": "folio-reader",
-  "version": "1.15.2",
+  "version": "1.16.0",
   "license": "MIT",
   "packageManager": "npm@11.6.2",
   "private": true,
@@ -13,10 +13,11 @@
     "test:backup": "node tests/desktop.cjs --backup",
     "test:backlinks": "node tests/desktop.cjs --backlinks",
     "test:published": "node tests/reader.cjs --published",
-    "test": "node --experimental-strip-types --test --test-isolation=none tests/core.test.mjs tests/selection.test.mjs tests/dictionary.test.mjs tests/cloud.test.mjs tests/automatic.test.mjs tests/anki.test.mjs tests/ankiUpdate.test.mjs tests/examples.test.mjs tests/club.test.mjs",
+    "test:merge": "node tests/desktop.cjs --merge",
+    "test": "node --experimental-strip-types --test --test-isolation=none tests/core.test.mjs tests/merge.test.mjs tests/selection.test.mjs tests/dictionary.test.mjs tests/cloud.test.mjs tests/automatic.test.mjs tests/anki.test.mjs tests/ankiUpdate.test.mjs tests/examples.test.mjs tests/club.test.mjs",
     "test:reader": "node tests/reader.cjs",
     "test:https": "node --experimental-strip-types --test tests/https.test.mjs",
-    "test:desktop": "node tests/desktop.cjs && node tests/desktop.cjs --restore && node tests/desktop.cjs --restart && node tests/desktop.cjs --spread && node tests/desktop.cjs --notes && node tests/desktop.cjs --tools && node tests/desktop.cjs --dictionary && node tests/desktop.cjs --cloud && node tests/desktop.cjs --bilingual && node tests/desktop.cjs --automatic && node tests/desktop.cjs --anki && node tests/desktop.cjs --settings"
+    "test:desktop": "node tests/desktop.cjs && node tests/desktop.cjs --restore && node tests/desktop.cjs --restart && node tests/desktop.cjs --spread && node tests/desktop.cjs --notes && node tests/desktop.cjs --tools && node tests/desktop.cjs --dictionary && node tests/desktop.cjs --cloud && node tests/desktop.cjs --bilingual && node tests/desktop.cjs --automatic && node tests/desktop.cjs --anki && node tests/desktop.cjs --settings && node tests/desktop.cjs --backlinks && node tests/desktop.cjs --merge"
   },
   "dependencies": {
     "epubjs": "0.3.93",

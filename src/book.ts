@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import CFI from "epubjs/src/epubcfi";
 import { checksum, fingerprint, localPath, resolvePath, type Locator } from "./core";
+import type { Ranges, Span } from "./merge";
 
 type Entry = { path: string; label: string; anchor: string; index: number };
 const allowed = new Set(
@@ -136,7 +137,7 @@ export class Book {
   }
   // Build a fresh, inert element tree. Book markup, external URLs, CSS, events and IDs
   // are never installed in the host. data-anchor preserves internal note targets.
-  async chapter(index: number, d: Document) {
+  async chapter(index: number, d: Document, imagesEnabled = true) {
     const path = this.spine[index],
       source = await this.xml(path);
     const root = all(source, "body")[0] || source.documentElement;
@@ -181,7 +182,7 @@ export class Book {
           img.alt = "";
           img.hidden = true;
         }
-        if (t)
+        if (t && imagesEnabled)
           jobs.push(async () => {
             const ext = t.path.split(".").pop()!.toLowerCase();
             if (!Object.hasOwn(images, ext) || imageBytes > 48 * 1024 * 1024) return;
@@ -282,6 +283,63 @@ export class Book {
     if (!r || r.collapsed || checksum(r.toString()) !== loc.check)
       throw Error("无法确认原文位置，请检查书籍版本");
     return r;
+  }
+  // Resolve each endpoint against the actual chapter. Display text is trimmed
+  // and can include extra paragraph breaks, so its length is not an EPUB offset.
+  ranges(index: number, doc: Document, path: string): Ranges {
+    const cache = new Map<string, { span: Span; range: Range }>();
+    const read = (range: Range) => {
+      const clip = { ...this.selection(index, range), path };
+      return { clip, start: clip.offset, end: clip.offset + range.toString().length };
+    };
+    return {
+      resolve: (loc) => {
+        if (loc.book !== this.hash || chapterOf(loc.cfi) !== index) return;
+        let entry = cache.get(loc.cfi);
+        if (!entry) {
+          const range = this.range(doc, loc, index);
+          entry = { range, span: read(range) };
+          cache.set(loc.cfi, entry);
+        }
+        const { span } = entry;
+        if (
+          loc.check === span.clip.check &&
+          span.clip.cfi === loc.cfi &&
+          (loc.offset === undefined || loc.offset === span.start) &&
+          span.end > span.start
+        )
+          return span;
+      },
+      // An EPUB can place consecutive paragraphs, image captions or line breaks
+      // at the same text offset. They are not contiguous selections.
+      touches: (left, right) => {
+        const a = cache.get(left.clip.cfi)!.range;
+        const b = cache.get(right.clip.cfi)!.range;
+        const blocks = "p,div,section,li,blockquote,h1,h2,h3,h4,h5,h6,td,th,figcaption,pre";
+        if (
+          a.endContainer.parentElement?.closest(blocks) !==
+          b.startContainer.parentElement?.closest(blocks)
+        )
+          return false;
+        const gap = doc.createRange();
+        gap.setStart(a.endContainer, a.endOffset);
+        gap.setEnd(b.startContainer, b.startOffset);
+        return !gap.cloneContents().querySelector(blocks + ",br,hr,img");
+      },
+      union: (left, right) => {
+        const range = cache.get(left.clip.cfi)!.range.cloneRange();
+        const tail = cache.get(right.clip.cfi)!.range;
+        range.setEnd(tail.endContainer, tail.endOffset);
+        const span = read(range);
+        if (span.start !== left.start || span.end !== right.end) throw Error("合并范围不匹配");
+        return span.clip;
+      },
+    };
+  }
+  async detachedRanges(index: number, path: string) {
+    const doc = activeDocument.implementation.createHTMLDocument("");
+    doc.body.replaceChildren(await this.chapter(index, doc, false));
+    return this.ranges(index, doc, path);
   }
 }
 export function chapterOf(cfi: string) {

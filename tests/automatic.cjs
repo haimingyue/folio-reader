@@ -228,6 +228,9 @@ module.exports = async (p, name, assert) => {
   });
   await answer(4, "我们的策略是先自测，再重读。", "conflict");
   assert.ok(!(await note("另一篇.md")).includes("我们的策略"));
+  // The following cases deliberately create independent word and phrase
+  // excerpts inside an edited sentence. Exercise the opt-out path for these.
+  await p.evaluate(()=>{host().data.merge=false;});
   await highlight(0, 5, "strategy");
   await waitCalls(6);
   await answer(5, null, "failed");

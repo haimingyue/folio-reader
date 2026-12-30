@@ -14,6 +14,7 @@ export type Mark = Clip & { id: string; color: Color; pending?: string };
 export type RecordBook = {
   path: string;
   note?: string;
+  mergeAdjacent?: boolean;
   automaticFolder?: string;
   marks: Mark[];
   position?: { index: number; ratio: number };
@@ -21,6 +22,8 @@ export type RecordBook = {
 export type Library = {
   version: 2;
   auto: boolean;
+  merge: boolean;
+  autoTranslations?: Record<string, string>;
   folder: string;
   size: number;
   serif: boolean;
@@ -33,6 +36,7 @@ export function defaults(): Library {
   return {
     version: 2,
     auto: true,
+    merge: true,
     folder: "",
     size: 19,
     serif: false,
@@ -156,7 +160,7 @@ function translatedQuote(
   translation: string,
   eol: string,
 ) {
-  const key = id ?? crypto.randomUUID();
+  const key = id ?? "manual-" + crypto.randomUUID();
   if (!/^[\w-]+$/.test(key)) throw Error("摘录标识无效");
   if (!translation.trim()) throw Error("请输入译文");
   const lines = escapeText(translation.trim())
@@ -190,8 +194,7 @@ function withLegacyPath(generated: string) {
   return generated.replace("&epub=", "&path=");
 }
 export function portableLink(href: string) {
-  if (!href.startsWith("obsidian://" + protocol + "?") || !href.includes("&path="))
-    return href;
+  if (!href.startsWith("obsidian://" + protocol + "?") || !href.includes("&path=")) return href;
   const params = new URL(href).searchParams;
   if (params.has("epub") || params.getAll("path").length !== 1) return href;
   try {
@@ -255,7 +258,7 @@ function legacyChapter(escaped: string) {
 function chapterKey(loc: Locator, heading: string) {
   return (loc.section ?? String(cfiKey(loc.cfi).from[1])) + ":" + heading;
 }
-type Extract = {
+export type Extract = {
   start: number;
   end: number;
   urlStart: number;
@@ -319,9 +322,9 @@ function* quoteBlocks(note: string) {
   }
   if (start !== -1) yield { start, end };
 }
-export function extracts(note: string, readPairs = false) {
+export function extracts(note: string, readPairs = false, identicalCopies = false) {
   const out: Extract[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
   const ambiguous = new Set<string>();
   for (const { start, end } of quoteBlocks(note)) {
     const block = note.slice(start, end);
@@ -369,8 +372,8 @@ export function extracts(note: string, readPairs = false) {
       const heading = chapterText(chapter) || "章节 " + cfiKey(loc.cfi).from[1] / 2;
       const id = pairId ?? singleId;
       if (id) {
-        if (seen.has(id)) ambiguous.add(id);
-        seen.add(id);
+        if (seen.has(id) && (!identicalCopies || seen.get(id) !== block)) ambiguous.add(id);
+        seen.set(id, block);
       }
       out.push({
         start,
@@ -408,7 +411,7 @@ export function repairExcerptLinks(note: string) {
 }
 // Only exact chapter headings immediately above Folio quotes belong to the list.
 // Custom headings, free text, code fences and excerpts from another book delimit it.
-function sectionStart(note: string, item: Extract) {
+export function sectionStart(note: string, item: Extract) {
   let end = item.start;
   while (end > 0 && /\s/.test(note[end - 1])) end--;
   const start = note.lastIndexOf("\n", end - 1) + 1;
