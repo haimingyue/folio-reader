@@ -20,6 +20,17 @@ p{margin:0 0 1em;orphans:2;widows:2}
 hr{border:0;border-top:1px solid currentColor;opacity:.45;width:94%;margin:1em auto}
 a[href]{color:var(--link);cursor:pointer;text-decoration:underline;text-underline-offset:.2em}
 figure{margin:1em auto;text-align:center}img{max-width:100%;max-height:88vh;object-fit:contain}
+[data-note-body][hidden]{display:none}
+sup.note-sup{font-size:inherit;line-height:0}
+.note-link{vertical-align:super;margin-inline:.1em;line-height:0;font-size:.72em}
+sup.note-sup .note-link{vertical-align:baseline}
+.note-link[data-note-ref]{color:var(--link);cursor:pointer;text-decoration:none;border-radius:.24em}
+.note-link[data-note-ref]:hover,.note-link[aria-expanded=true]{background:#8598bf30}
+.note-link[data-note-ref]:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.note-link.note-missing::after{content:"※"}
+img.note-icon{width:.88em;min-width:max(10px,.68em);max-width:1.1em;max-height:1.1em;height:auto;object-fit:contain;vertical-align:middle}
+img.note-icon.note-link{vertical-align:super}
+.note-link sup{font-size:inherit;vertical-align:baseline}
 blockquote{border-left:3px solid #969dac66;padding-left:1em;margin-inline:1em}
 pre{white-space:pre-wrap}table{border-collapse:collapse;max-width:100%}td,th{border:1px solid #9997;padding:.3em}
 ::selection{background:#80adff66}::highlight(honey){background:#ffc44175}

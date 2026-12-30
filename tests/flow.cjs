@@ -85,9 +85,28 @@ module.exports = async (p, dir, name, assert) => {
   checkFooters(text, 1);
   assert.ok(text.includes("obsidian://folio-reader?") && text.includes("阅读需要耐心"));
   await frame.locator(target).click({ position: { x: 30, y: 15 } });
-  await btn("删除高亮，保留摘录").click();
-  await sleep(200);
+  await btn("删除高亮和对应摘录").click();
+  await p.evaluate(() => app.plugins.plugins["folio-reader"].writing);
   assert.equal((await bookState()).marks.length, 0);
+  const snapshot = await p.evaluate(async (path) => {
+    const manual = app.workspace
+      .getLeavesOfType("markdown")
+      .find((l) => l.view.file?.name === "随笔.md");
+    return [manual.view.editor.getValue(), await app.vault.read(app.vault.getFileByPath(path))];
+  }, targetName);
+  assert.equal(snapshot[0], text);
+  assert.equal(snapshot[1].trim(), "");
+  await p.locator(".folio-undo").last().click();
+  await p.evaluate(() => app.plugins.plugins["folio-reader"].writing);
+  assert.equal((await bookState()).marks.length, 1);
+  console.log("DEFAULT SYNC DELETE, MANUAL COPY AND CLOSED NOTE UNDO OK");
+  await p.evaluate(() => { app.plugins.plugins["folio-reader"].data.syncDelete = false; });
+  await frame.locator(target).click({ position: { x: 30, y: 15 } });
+  await btn("删除高亮，保留摘录").click();
+  await p.evaluate(() => app.plugins.plugins["folio-reader"].writing);
+  await p.evaluate(() => { app.plugins.plugins["folio-reader"].data.syncDelete = true; });
+  assert.equal((await bookState()).marks.length, 0);
+  await p.locator(".notice span").filter({ hasText: "已删除高亮，已保留笔记" }).last().click();
   await btn("阅读设置").click();
   await p.getByText("分页阅读", { exact: true }).click();
   await sleep(250);

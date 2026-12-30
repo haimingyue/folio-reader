@@ -16,6 +16,9 @@ const anki = process.argv.includes("--anki");
 const backup = process.argv.includes("--backup");
 const backlinks = process.argv.includes("--backlinks");
 const merge = process.argv.includes("--merge");
+const footnotes = process.argv.includes("--footnotes");
+const sync = process.argv.includes("--sync");
+const progress = process.argv.includes("--progress");
 const practice = tools || dictionary || cloud || bilingual || automatic || anki || merge;
 const root = path.resolve(".test", "run-" + Date.now());
 const dir = path.join(root, "vault"),
@@ -24,7 +27,10 @@ const dir = path.join(root, "vault"),
   plug = path.join(plugins, "plugins", "folio-reader");
 const name = practice ? "阅读与练习.epub" : spread ? "候潮记.epub" : "窗边 + (测试) #1.epub";
 const json = (p, v) => fs.writeFileSync(p, JSON.stringify(v));
-const launch = async (resumeDictionary = false, phase = "") => {
+const launch = async (resumeDictionary = false, phase = "", peer, verify) => {
+  const testRoot = peer ?? root;
+  const dir = path.join(testRoot, "vault"),
+    profile = path.join(testRoot, "obsidian");
   const started = Date.now();
   const proc = require("node:child_process").spawn(
     process.env.OBSIDIAN_EXE || "C:\\Program Files\\Obsidian\\Obsidian.exe",
@@ -36,7 +42,7 @@ const launch = async (resumeDictionary = false, phase = "") => {
       "--disable-updates",
     ],
     {
-      env: { ...process.env, APPDATA: root, LOCALAPPDATA: root },
+      env: { ...process.env, APPDATA: testRoot, LOCALAPPDATA: testRoot },
       windowsHide: true,
       stdio: "ignore",
     },
@@ -65,7 +71,8 @@ const launch = async (resumeDictionary = false, phase = "") => {
     p.on("pageerror", (e) => console.log("pageerror", e.stack?.slice(0, 800)));
     const startupFailures = [];
     p.on("console", (m) => {
-      if (m.text().includes("Plugin failure: folio-reader")) startupFailures.push(m.text().slice(0,420));
+      if (m.text().includes("Plugin failure: folio-reader"))
+        startupFailures.push(m.text().slice(0, 420));
       if (!m.text().includes("Blocked script")) console.log("console", m.text().slice(0, 420));
     });
     await p.waitForFunction(
@@ -162,11 +169,32 @@ const launch = async (resumeDictionary = false, phase = "") => {
           "Anki 制卡",
           "双语自动摘录",
           "高亮即摘录",
+          "删除高亮时同步删除摘录",
           "自动合并重叠摘录",
           "默认摘录文件夹",
+          "跨设备高亮同步与阅读进度",
           "备份与恢复",
         ])
           assert(await panel.getByText(label, { exact: true }).first().isVisible(), label);
+        const toggle = panel
+          .locator(".setting-item")
+          .filter({ hasText: "删除高亮时同步删除摘录" })
+          .locator(".checkbox-container")
+          .first();
+        for (const value of [false, true]) {
+          await toggle.click();
+          await p.waitForFunction(
+            (value) => app.plugins.plugins["folio-reader"].data.syncDelete === value,
+            value,
+            { timeout: 4000 },
+          );
+          await p.evaluate(() => app.plugins.plugins["folio-reader"].saving);
+          assert.equal(
+            JSON.parse(fs.readFileSync(path.join(plug, "data.json"), "utf8")).syncDelete,
+            value,
+          );
+        }
+        console.log("DELETE SYNC TOGGLE PERSISTED OK");
         await panel.getByRole("button", { name: "查看说明", exact: true }).first().click();
         await p.waitForTimeout(400);
         let guide = false;
@@ -192,6 +220,22 @@ const launch = async (resumeDictionary = false, phase = "") => {
       }
       if (backlinks) {
         await require("./backlinks.cjs")(p, assert);
+        return;
+      }
+      if (sync || progress) {
+        if (verify) await verify(p);
+        else
+          await require("./sync.cjs")(
+            p,
+            name,
+            assert,
+            (other, fn) => launch(false, "sync-peer", other, fn),
+            root,
+          );
+        return;
+      }
+      if (footnotes) {
+        await require("./footnotes.cjs")(p, name, assert);
         return;
       }
       if (merge) {
@@ -294,8 +338,16 @@ const launch = async (resumeDictionary = false, phase = "") => {
       for (const p of app.contexts()[0].pages()) await p.close().catch(() => {});
       await app.close();
     }
+    if (peer && proc.exitCode === null && proc.signalCode === null)
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 3000);
+        proc.once("exit", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
     proc.kill();
-    if ((dictionary || backup) && proc.exitCode === null && proc.signalCode === null)
+    if ((peer || dictionary || backup) && proc.exitCode === null && proc.signalCode === null)
       await new Promise((resolve) => proc.once("exit", resolve));
   }
 };
@@ -348,7 +400,11 @@ const launch = async (resumeDictionary = false, phase = "") => {
   } else {
     fs.writeFileSync(
       path.join(dir, name),
-      await sample(practice ? "tools" : "zh", false, spread),
+      await sample(
+        footnotes ? "footnotes" : practice || sync ? "tools" : "zh",
+        false,
+        spread || progress,
+      ),
     );
     fs.writeFileSync(path.join(dir, "随笔.md"), "# 随笔\n\n");
   }

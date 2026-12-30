@@ -1,3 +1,5 @@
+import { excerptFragment, omitFromExcerpt } from "./footnotes.ts";
+
 // These values are transient. The clip and its range remain the only source for
 // highlights, excerpts and links.
 export type SelectionInfo =
@@ -67,6 +69,12 @@ function neighbour(node: Node, offset: number, left: boolean, size = 2) {
   const walker = block.ownerDocument.createTreeWalker(
     block,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    {
+      acceptNode: (n) =>
+        n.nodeType === 1 && (n as Element).matches(omitFromExcerpt)
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT,
+    },
   );
   walker.currentNode = node;
   while (edge.length < size) {
@@ -124,8 +132,14 @@ export function sentenceAround(before: string, word: string, after: string): Wor
   };
 }
 
+function selectedText(range: Range) {
+  return range.startContainer === range.endContainer && range.startContainer.nodeType === 3
+    ? range.toString()
+    : (excerptFragment(range).textContent ?? "");
+}
+
 export function wordContext(range: Range, word: string): WordContext {
-  const raw = range.toString();
+  const raw = selectedText(range);
   const pos = raw.indexOf(word);
   if (pos < 0 || !range.startContainer.isConnected || !range.endContainer.isConnected)
     throw Error("原文位置已变化，请重新选词。");
@@ -136,7 +150,7 @@ export function wordContext(range: Range, word: string): WordContext {
 
 export function identify(text: string, range: Range): SelectionInfo {
   try {
-    const raw = range.toString();
+    const raw = selectedText(range);
     return classify(
       text,
       /^\s/u.test(raw) ? "" : neighbour(range.startContainer, range.startOffset, true),

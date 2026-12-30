@@ -240,6 +240,55 @@
   flex: 1;
   isolation: isolate;
 }
+.folio-resume {
+  position: absolute;
+  z-index: 4;
+  bottom: 12px;
+  inset-inline: 0;
+  margin: auto;
+  width: min(590px, calc(100% - 24px));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  align-items: center;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--folio-paper);
+  border: 1px solid var(--folio-edge);
+  box-shadow: 0 5px 24px #11182728;
+  color: var(--folio-ink);
+  font-size: 14px;
+}
+.folio-resume > div:first-child {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.folio-resume strong,
+.folio-resume small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folio-resume small {
+  margin-top: 4px;
+  color: var(--folio-sub);
+  font-size: 12px;
+}
+.folio-resume-actions {
+  margin-inline-start: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.folio-recover-list {
+  max-height: 42vh;
+  overflow-y: auto;
+  margin: 8px 0 16px;
+}
+.folio-recover-list .setting-item-description {
+  overflow-wrap: anywhere;
+}
 .folio-sheets {
   display: flex;
   justify-content: space-between;
@@ -262,6 +311,43 @@
 }
 .folio-sheets iframe.folio-page-pending {
   visibility: hidden;
+}
+.folio-footnote {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100% - 16px));
+  max-height: min(330px, calc(100% - 12px));
+  border: 1px solid var(--folio-edge);
+  border-radius: 12px;
+  box-shadow: 0 6px 28px #11182725, 0 1px 4px #11182710;
+  background: var(--folio-paper);
+  color: var(--folio-ink);
+  overflow: hidden;
+}
+.folio-footnote-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 6px 8px 6px 16px;
+  border-bottom: 1px solid var(--folio-edge);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--folio-sub);
+}
+.folio-footnote-head span {
+  margin-right: auto;
+}
+.folio-footnote-text {
+  user-select: text;
+  padding: 12px 16px 15px;
+  font-size: 15px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .folio-spread .folio-sheets iframe {
   width: round(down, 46.5%, 1px);

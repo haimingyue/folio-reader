@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeMarks, planMerges, applyMerges, pairDigest } from "../src/merge.ts";
 import { quote, extracts, checksum, loadLibrary, defaults } from "../src/core.ts";
+import { excerptPath, planDeletion } from "../src/deletion.ts";
 
 const text = "ABCDEF ABCDEF 🌕 中文* & <>__def";
 const mark = (a, b, id, props = {}) => ({
@@ -165,4 +166,129 @@ test("sorted merged output leaves unrelated books and legacy URLs as found", () 
   );
   const p = plan(q(short) + "\n\n" + foreign, whole);
   assert.ok(p.next.endsWith("\n\n" + foreign));
+});
+
+function remove(note, target, marks = [target], opts = {}) {
+  const book = { note: "摘录.md", marks };
+  return planDeletion(
+    note,
+    book,
+    target,
+    ranges,
+    opts.referenced ?? (() => false),
+    opts.translations,
+  );
+}
+test("synchronized delete defaults on for new and existing installations, respects opt-out", () => {
+  const { syncDelete, ...old } = defaults();
+  assert.equal(syncDelete, true);
+  assert.equal(loadLibrary(old).syncDelete, true);
+  assert.equal(loadLibrary({ ...old, syncDelete: false }).syncDelete, false);
+});
+test("remove only the exact automatic block, preserve manual copies and opposite positions", () => {
+  const second = mark(7, 13, "second");
+  for (const nl of ["\n", "\r\n"]) {
+    const heading = "## 第 1 章" + nl + nl;
+    const prose = "# 笔记" + nl + nl;
+    const tail = [quote(whole), q(second), "保留评论"].join(nl + nl);
+    const note = prose + heading + q(whole) + nl + nl + tail;
+    assert.equal(remove(note, whole).next, prose + heading + tail);
+    assert.equal(remove(prose + heading + q(whole) + nl, whole).next, prose);
+    assert.equal(
+      remove(heading + q(whole) + nl + nl + "## 后文" + nl, whole).next,
+      "## 后文" + nl,
+    );
+    assert.equal(
+      remove(heading + q(whole) + nl + nl + "评论" + nl, whole).next,
+      heading + "评论" + nl,
+    );
+  }
+});
+test("manual quotes, edited blocks, referenced IDs, duplicate IDs and pending writes stay untouched", () => {
+  for (const note of [
+    quote(whole),
+    quote(whole, "manual-" + whole.id, "手写"),
+    q({ ...whole, book: "c".repeat(64) }),
+    q(whole).replace("ABC", "ABC*"),
+    q(whole).replace("epub=", "epub=EDIT"),
+    q(whole) + "\n> 个人评论",
+    q(whole) + "\n\n" + q(whole),
+    q(whole) + "\n\n^folio-new",
+    "~~~\n" + q(whole) + "\n~~~",
+    q({ ...whole, id: "other" }),
+    q({ ...whole, chapter: "手改" }),
+  ])
+    assert.equal(remove(note, whole).next, undefined, note);
+  assert.match(
+    remove(q(whole), whole, [whole], { referenced: (id) => id === whole.id }).message,
+    /引用/,
+  );
+  assert.equal(remove(q(whole), { ...whole, pending: "notes.md" }).next, undefined);
+  assert.equal(remove(q(whole), { ...whole, excerpt: null }).next, undefined);
+});
+test("only unchanged bilingual automatic pairs can be removed", () => {
+  const note = quote(whole, whole.id, "译文\n下一行");
+  const translations = { [whole.id]: pairDigest(note) };
+  assert.equal(remove(note, whole).next, undefined);
+  assert.equal(remove(note, whole, [whole], { translations }).next, "");
+  assert.equal(
+    remove(note.replace("译文", "我的译文"), whole, [whole], { translations }).next,
+    undefined,
+  );
+});
+test("a rebound book only targets the actual file. Old marks use the bound note and exact ID", () => {
+  const book = { note: "新.md" };
+  assert.equal(
+    excerptPath(book, { ...whole, excerpt: { path: "原.md", id: whole.id } }),
+    "原.md",
+  );
+  assert.equal(excerptPath(book, whole), "新.md");
+  assert.equal(excerptPath(book, { ...whole, excerpt: null }), undefined);
+  const legacy = q(whole).replace("&epub=", "&path=").replace("[↩]", "[返回原文]");
+  assert.equal(remove(legacy, whole).next, "");
+  assert.equal(remove(legacy.replace("ABCDEF", "ABC"), whole).next, undefined);
+});
+test("shared quotes shrink to remaining content, retain the anchor and never keep stale automatic translations", () => {
+  const link = { path: "摘录.md", id: whole.id };
+  const nested = { ...short, excerpt: link };
+  const remaining = remove(q(whole), whole, [whole, nested]);
+  assert.equal(remaining.next, quote(short, whole.id));
+  assert.equal(remaining.owners.get(nested), whole.id);
+  assert.equal(remove(q(whole), nested, [whole, nested]).next, undefined);
+  const pair = quote(whole, whole.id, "old");
+  const opts = { translations: { [whole.id]: pairDigest(pair) } };
+  assert.equal(remove(pair, whole, [whole, nested], opts).next, quote(short, whole.id));
+  assert.equal(
+    remove(pair.replace("old", "edited"), whole, [whole, nested], opts).next,
+    undefined,
+  );
+  assert.equal(remove(q(whole), whole, [whole, { ...nested, excerpt: null }]).next, "");
+  assert.equal(
+    remove(q(whole), whole, [whole, { ...nested, excerpt: { path: "其他.md", id: whole.id } }])
+      .next,
+    "",
+  );
+});
+test("removing a bridge splits the excerpt, preserves order and leaves both blocks deletable", () => {
+  const left = mark(0, 2, "a"),
+    mid = mark(1, 5, "b"),
+    right = mark(4, 6, "c");
+  const note = quote(whole, left.id);
+  const edit = remove(note, mid, [left, mid, right]);
+  const items = extracts(edit.next);
+  assert.deepEqual(
+    items.map((i) => i.loc.cfi),
+    [left.cfi, right.cfi],
+  );
+  assert.equal(items[0].id, left.id);
+  assert.notEqual(items[0].id, items[1].id);
+  for (const [m, id] of edit.owners) m.excerpt = { path: "摘录.md", id };
+  assert.equal(remove(edit.next, left, [left, right]).next, quote(right, right.excerpt.id));
+  assert.equal(remove(edit.next, right, [left, right]).next.trim(), q(left));
+  assert.equal(remove(note, left, [left, right]).next, undefined);
+});
+test("without merging, overlapping auto quotes can be removed individually", () => {
+  const note = q(short) + "\n\n" + q(whole);
+  assert.equal(remove(note, short, [short, whole]).next, q(whole));
+  assert.equal(remove(note, whole, [short, whole]).next.trim(), q(short));
 });

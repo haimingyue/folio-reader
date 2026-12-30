@@ -43,6 +43,10 @@ import {
   type RecordBook,
 } from "./core";
 import { Reader, VIEW } from "./reader";
+import { HighlightSync, SyncDialog } from "./sync";
+import { ReadingProgress } from "./progress";
+import { review, restoreSelected } from "./recover";
+import { recoveryModal } from "./recoveryModal";
 import { chapterOf } from "./book";
 import {
   applyMerges,
@@ -54,6 +58,7 @@ import {
   type Ranges,
 } from "./merge";
 import { preview, previewDialog, references, sourceBook, undoNotice } from "./organize";
+import { excerptPath, planDeletion, type Deletion } from "./deletion";
 import { Dictionary } from "./dictionary";
 import { DictionaryModal } from "./lexicon";
 import { Cloud } from "./cloud";
@@ -181,8 +186,27 @@ function updateEditor(ed: Editor, next: string) {
     ed.offsetToPos(old.length - tail),
   );
 }
+type NoteChange = { file: TFile; before: string; after: string; ids: Set<string> };
+type UndoEdit = {
+  restore: () => Promise<void>;
+  file?: TFile;
+  after?: string;
+  ids: Set<string>;
+};
 export default class Folio extends Plugin {
   data: Library = defaults();
+  highlights!: HighlightSync;
+  progress!: ReadingProgress;
+  private syncDialog?: SyncDialog;
+  manageSync() {
+    if (this.syncDialog?.containerEl.isConnected) return;
+    this.syncDialog = new SyncDialog(this.app, this.highlights);
+    this.syncDialog.open();
+  }
+  serializeSync(run: () => Promise<void>) {
+    this.writing = this.writing.then(run).catch(warn);
+    return this.writing;
+  }
   dictionary!: Dictionary;
   cloud!: Cloud;
   automatic!: Automatic;
@@ -258,12 +282,9 @@ export default class Folio extends Plugin {
   private timer = 0;
   private disposed = false;
   private organizeModal?: Modal;
-  private undoMerge?: {
-    restore: () => Promise<void>;
-    file?: TFile;
-    after?: string;
-    ids: Set<string>;
-  };
+  private restoreDialog?: Modal;
+  private undoMerge?: UndoEdit;
+  private undoDelete?: UndoEdit;
   async onload() {
     const vault = this.app.vault;
     this.cloud = new Cloud(this.app);
@@ -295,6 +316,24 @@ export default class Folio extends Plugin {
     });
     const previous = (await this.loadData()) as Parameters<typeof loadLibrary>[0];
     this.data = loadLibrary(previous);
+    this.highlights = new HighlightSync(this);
+    this.progress = new ReadingProgress(this);
+    this.addCommand({
+      id: "check-reading-progress",
+      name: "查看其他设备的阅读进度",
+      checkCallback: (checking) => {
+        const view = this.app.workspace.getActiveViewOfType(Reader);
+        if (!view?.edition) return false;
+        if (!checking) void this.progress.check(view).catch(warn);
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "sync-highlights",
+      name: "立即合并跨设备高亮",
+      callback: () =>
+        this.highlights.enabled ? void this.highlights.run(true) : this.manageSync(),
+    });
     this.automatic = new Automatic(this.app, this.data, this.cloud, {
       check: (job) => this.checkSource(job),
       fill: (job, answer, valid) => this.writeTranslation(job, answer, valid),
@@ -418,6 +457,17 @@ export default class Folio extends Plugin {
       },
     });
     this.addCommand({
+      id: "restore-highlights",
+      name: "从 Markdown 摘录恢复高亮",
+      callback: () => {
+        const view = ws.getActiveViewOfType(Reader);
+        if (view?.edition) return this.chooseRecovery(view);
+        const note = ws.getActiveViewOfType(MarkdownView)?.file;
+        if (note) void this.recover(note).catch(warn);
+        else this.chooseNote("选择 Markdown 摘录笔记", (f) => void this.recover(f).catch(warn));
+      },
+    });
+    this.addCommand({
       id: "organize-excerpts",
       name: "整理当前笔记中的重复摘录",
       editorCallback: (ed, info) => {
@@ -431,6 +481,16 @@ export default class Folio extends Plugin {
         const edit = this.undoMerge;
         if (!edit) return false;
         if (!checking) this.undo(edit);
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "undo-delete",
+      name: "撤销上一次删除高亮",
+      checkCallback: (checking) => {
+        const edit = this.undoDelete;
+        if (!edit) return false;
+        if (!checking) this.undo(edit, "undoDelete");
         return true;
       },
     });
@@ -458,6 +518,8 @@ export default class Folio extends Plugin {
     );
     ws.onLayoutReady(() => {
       if (!this.disposed) {
+        this.highlights.start();
+        this.progress.start();
         for (const l of ws.getLeavesOfType("markdown")) this.remember(l);
         this.remember(ws.getActiveViewOfType(MarkdownView)?.leaf ?? null);
       }
@@ -471,6 +533,7 @@ export default class Folio extends Plugin {
           for (const m of b.marks) {
             m.path = moved(m.path, old, file.path);
             if (m.pending) m.pending = moved(m.pending, old, file.path);
+            if (m.excerpt) m.excerpt.path = moved(m.excerpt.path, old, file.path);
           }
         }
         void this.persist();
@@ -525,8 +588,13 @@ export default class Folio extends Plugin {
   }
   onunload() {
     this.disposed = true;
+    this.syncDialog?.close();
+    this.highlights?.close();
+    this.progress?.close();
     this.organizeModal?.close();
+    this.restoreDialog?.close();
     this.undoMerge = undefined;
+    this.undoDelete = undefined;
     this.automatic?.close();
     if (this.ankiModal?.containerEl.isConnected) this.ankiModal.close();
     if (this.clubModal?.containerEl.isConnected) this.clubModal.close();
@@ -542,6 +610,7 @@ export default class Folio extends Plugin {
   }
   persist() {
     window.clearTimeout(this.timer);
+    this.highlights?.capture();
     this.saving = this.saving
       .then(() => this.saveData(this.data))
       .catch((e) => {
@@ -695,6 +764,81 @@ export default class Folio extends Plugin {
         ),
     );
   }
+  chooseRecovery(reader: Reader) {
+    const only = reader.edition?.hash;
+    if (!only) return;
+    this.chooseNote(
+      "选择本书的 Markdown 摘录笔记",
+      (file) => void this.recover(file, only).catch(warn),
+    );
+  }
+  private async recover(file: TFile, only?: string) {
+    await this.writing;
+    const vault = this.app.vault;
+    const read = async () => this.editorFor(file)?.getValue() ?? (await vault.read(file));
+    const text = await read();
+    const result = await review(
+      text,
+      this.data,
+      async (loc) => {
+        const source = await sourceBook(this.app, this.data, loc);
+        if (!source) return;
+        return { ranges: (index) => source.book.detachedRanges(index, source.path) };
+      },
+      only,
+    );
+    if (this.disposed) return;
+    this.restoreDialog?.close();
+    this.restoreDialog = recoveryModal(
+      this.app,
+      result,
+      file.path,
+      this.highlights.enabled,
+      (items, color) => {
+        void this.serializeSync(async () => {
+          if (this.disposed) return;
+          const sources = new Map(items.map((x) => [x.clip.book, x.clip.path]));
+          for (const [hash, path] of sources) {
+            const f = vault.getFileByPath(path);
+            if (!f || (await fingerprint(await vault.readBinary(f))) !== hash)
+              throw Error("原书已变化，请重新预览");
+          }
+          if (
+            (await read()) !== text ||
+            this.viewsFor(file).some((v) => v.editor.getValue() !== text) ||
+            vault.getFileByPath(file.path) !== file ||
+            !result.unchanged() ||
+            this.disposed
+          )
+            throw Error("笔记或高亮已变化，请重新预览");
+          const added = restoreSelected(this.data, items, color);
+          const paint = () => {
+            for (const hash of added.keys())
+              for (const r of this.readers(this.data.books[hash])) r.refreshHighlights();
+          };
+          paint();
+          await this.persist();
+          undoNotice("已恢复 " + items.length + " 条高亮", () => {
+            void this.serializeSync(async () => {
+              if (this.disposed) return;
+              for (const [h, list] of added) {
+                if (
+                  list.some((m) => !this.data.books[h]?.marks.includes(m) || m.color !== color)
+                )
+                  throw Error("恢复的高亮已有变化，未撤销");
+              }
+              for (const [h, list] of added) {
+                const b = this.data.books[h];
+                b.marks = b.marks.filter((m) => !list.includes(m));
+              }
+              paint();
+              await this.persist();
+            });
+          });
+        });
+      },
+    );
+  }
   private async organize(ed: Editor, file: TFile) {
     await this.writing;
     const note = ed.getValue();
@@ -735,7 +879,7 @@ export default class Folio extends Plugin {
         .catch(warn);
     });
   }
-  private readers(b: RecordBook) {
+  readers(b: RecordBook) {
     return this.app.workspace
       .getLeavesOfType(VIEW)
       .map((l) => l.view)
@@ -751,6 +895,7 @@ export default class Folio extends Plugin {
   mergeHighlight(b: RecordBook, m: Mark, ranges: Ranges, previous?: Mark) {
     const change = mergeMarks(b.marks, m, ranges, b.mergeAdjacent);
     if (!change) return;
+    change.after.excerpt = change.before[0].excerpt;
     this.replaceMarks(b, [...change.before, m], [change.after]);
     if (previous) change.before.push(previous);
     this.rememberMerge("已合并同色高亮", {
@@ -759,37 +904,152 @@ export default class Folio extends Plugin {
       restore: change.before,
     });
   }
+  syncDeletion(mark: Mark) {
+    return this.data.syncDelete && (mark.excerpt !== null || this.queued.has(mark));
+  }
+  deleteHighlight(book: RecordBook, mark: Mark, ranges: Ranges) {
+    const sync = this.syncDeletion(mark);
+    this.writing = this.writing
+      .then(async () => {
+        if (this.disposed) return;
+        if (!book.marks.includes(mark)) throw Error("高亮已变化，请重新选择后删除");
+        const path = sync ? excerptPath(book, mark) : undefined;
+        const vault = this.app.vault;
+        const file = path && localPath(path) ? vault.getFileByPath(path) : null;
+        const sourcePath = book.path;
+        const color = mark.color;
+        const unchanged = () =>
+          !this.disposed &&
+          book.marks.includes(mark) &&
+          mark.color === color &&
+          book.path === sourcePath;
+        let plan: Deletion = { message: path ? "未找到原摘录笔记，已保留摘录" : "已保留笔记" };
+        let note: NoteChange | undefined;
+        if (file && file.extension.toLowerCase() === "md" && file.path === path) {
+          const inspect = (text: string) => {
+            if (
+              !unchanged() ||
+              file.path !== path ||
+              vault.getFileByPath(path) !== file ||
+              this.viewsFor(file).some((v) => v.editor.getValue() !== text)
+            )
+              throw Error("高亮或笔记已变化，请重试删除");
+            try {
+              plan = planDeletion(
+                text,
+                book,
+                mark,
+                ranges,
+                this.referenced(),
+                this.data.autoTranslations,
+              );
+            } catch {
+              plan = { message: "无法核对原文位置，已保留摘录" };
+            }
+            if (plan.next !== undefined && plan.id)
+              note = { file, before: text, after: plan.next, ids: new Set([plan.id]) };
+            return plan.next ?? text;
+          };
+          const view = this.viewFor(file);
+          if (view) {
+            const current = view.editor.getValue();
+            const next = inspect(current);
+            if (next !== current) {
+              updateEditor(view.editor, next);
+              await view.save();
+            }
+          } else {
+            // Abort a protected operation without even touching the file timestamp.
+            const skip = new Error("保留摘录");
+            try {
+              await vault.process(file, (text) => {
+                if (this.viewFor(file)) throw Error("笔记已打开，请重试删除");
+                const next = inspect(text);
+                if (next === text) throw skip;
+                return next;
+              });
+            } catch (e) {
+              if (e !== skip) throw e;
+            }
+          }
+        }
+        if (note) this.automatic.supersede(note.file.path, note.ids);
+        const restored = new Map<Mark, Mark["excerpt"]>();
+        for (const [other, id] of plan.owners ?? []) {
+          restored.set(other, other.excerpt);
+          other.excerpt = { path: path!, id };
+        }
+        this.replaceMarks(book, [mark], []);
+        const remaining = new Map([...restored.keys()].map((m) => [m, m.excerpt]));
+        this.rememberEdit(
+          "undoDelete",
+          "已删除高亮，" + plan.message,
+          () =>
+            book.path === sourcePath &&
+            (!note || note.file.path === path) &&
+            !book.marks.some((m) => m.id === mark.id || m.cfi === mark.cfi) &&
+            [...remaining].every(
+              ([other, link]) => book.marks.includes(other) && other.excerpt === link,
+            ),
+          () => {
+            for (const [other, link] of restored) other.excerpt = link;
+            this.replaceMarks(book, [], [mark]);
+          },
+          note,
+        );
+        if (note && this.data.autoTranslations)
+          for (const id of note.ids) delete this.data.autoTranslations[id];
+        await this.persist();
+      })
+      .catch(warn);
+    return this.writing;
+  }
   private cancelReplaced(file: TFile, changes: Change[]) {
     const ids = new Set(changes.flatMap((c) => c.items.flatMap((i) => (i.id ? [i.id] : []))));
     this.automatic.supersede(file.path, ids);
     return ids;
   }
-  private undo(edit: NonNullable<Folio["undoMerge"]>) {
+  private undo(edit: UndoEdit, key: "undoMerge" | "undoDelete" = "undoMerge") {
     this.writing = this.writing
       .then(async () => {
-        if (this.undoMerge !== edit || this.disposed) throw Error("合并记录已变化，未撤销");
+        if (this[key] !== edit || this.disposed) throw Error("操作记录已变化，未撤销");
         await edit.restore();
-        this.undoMerge = undefined;
-        new Notice("已撤销合并");
+        this[key] = undefined;
+        new Notice(key === "undoDelete" ? "已撤销删除" : "已撤销合并");
       })
       .catch(warn);
   }
   private rememberMerge(
     message: string,
     marks?: { book: RecordBook; drop: Mark; restore: Mark[] },
-    note?: { file: TFile; before: string; after: string; ids: Set<string> },
+    note?: NoteChange,
   ) {
     const color = marks?.drop.color;
+    this.rememberEdit(
+      "undoMerge",
+      message,
+      () => !marks || (marks.book.marks.includes(marks.drop) && marks.drop.color === color),
+      () => {
+        if (marks) this.replaceMarks(marks.book, [marks.drop], marks.restore);
+      },
+      note,
+    );
+  }
+  private rememberEdit(
+    key: "undoMerge" | "undoDelete",
+    message: string,
+    validMarks: () => boolean,
+    restoreMarks: () => void,
+    note?: NoteChange,
+  ) {
     const digests = new Map<string, string | undefined>();
     for (const id of note?.ids ?? []) digests.set(id, this.data.autoTranslations?.[id]);
-    const edit: NonNullable<Folio["undoMerge"]> = {
+    const edit: UndoEdit = {
       ids: note?.ids ?? new Set(),
       file: note?.file,
       after: note?.after,
       restore: async () => {
-        const valid = () =>
-          !this.disposed &&
-          (!marks || (marks.book.marks.includes(marks.drop) && marks.drop.color === color));
+        const valid = () => !this.disposed && validMarks();
         if (!valid()) throw Error("高亮已变化，未撤销");
         if (note) {
           const file = note.file,
@@ -816,12 +1076,12 @@ export default class Folio extends Plugin {
               else delete this.data.autoTranslations[id];
             }
         }
-        if (marks && valid()) this.replaceMarks(marks.book, [marks.drop], marks.restore);
+        if (valid()) restoreMarks();
         await this.persist();
       },
     };
-    this.undoMerge = edit;
-    undoNotice(message, () => this.undo(edit));
+    this[key] = edit;
+    undoNotice(message, () => this.undo(edit, key));
   }
   private filled(file: TFile, job: Work, before: string, after: string) {
     const item = extracts(after).find((i) => i.id === job.source.id && i.bilingual);
@@ -1046,6 +1306,7 @@ export default class Folio extends Plugin {
           before = "",
           after = "";
         let source = { ...m };
+        let blockId: string | undefined;
         let marks: MarkChange | undefined, change: Change | undefined;
         const live = () =>
           this.readers(b)
@@ -1087,9 +1348,11 @@ export default class Folio extends Plugin {
             if (plan.skipped.length) throw new ProtectedExcerpt(plan.skipped[0]);
             marks = mergeMarks(b.marks, m, ranges, b.mergeAdjacent);
             covered = !!plan.covered;
+            blockId = plan.coveredId;
             change = plan.changes[0];
             if (covered) return s;
             if (change) {
+              blockId = change.id;
               source = { ...change.clip, color: m.color, id: change.id! };
               after = applyMerges(s, [change]);
               added = change.translate && !!intactSource(after, source);
@@ -1097,6 +1360,7 @@ export default class Folio extends Plugin {
             }
           }
           const next = appendOnce(s, source);
+          if (intactSource(next, source)) blockId = source.id;
           after = next;
           added =
             ticket !== undefined &&
@@ -1110,11 +1374,13 @@ export default class Folio extends Plugin {
           if (added || change) await view.save();
         } else await vault.process(file, append);
         delete m.pending;
+        m.excerpt = blockId ? { path: file.path, id: blockId } : null;
         if (
           marks &&
           b.marks.includes(m) &&
           marks.before.every((old) => b.marks.includes(old))
         ) {
+          marks.after.excerpt = m.excerpt;
           this.replaceMarks(b, [...marks.before, m], [marks.after]);
         } else marks = undefined;
         const ids = change ? this.cancelReplaced(file, [change]) : new Set<string>();
@@ -1269,11 +1535,23 @@ class Preferences extends PluginSettingTab {
       },
       {
         name: "高亮即摘录",
-        desc: "新高亮按章节写入摘录笔记，以二级标题分组，章内按原文顺序排列。改色和删除高亮不改动笔记。",
+        desc: "新高亮按章节写入摘录笔记，以二级标题分组，章内按原文顺序排列。改色不改动笔记。",
         render: (row) => {
           row.addToggle((t) =>
             t.setValue(p.data.auto).onChange(async (v) => {
               p.automatic.setAuto(v);
+              await p.persist();
+            }),
+          );
+        },
+      },
+      {
+        name: "删除高亮时同步删除摘录",
+        desc: "仅同步未经修改的自动摘录和自动译文。保留手动摘录、有块引用的摘录和其他高亮覆盖的内容。删除后可撤销。",
+        render: (row) => {
+          row.addToggle((t) =>
+            t.setValue(p.data.syncDelete).onChange(async (value) => {
+              p.data.syncDelete = value;
               await p.persist();
             }),
           );
@@ -1320,6 +1598,13 @@ class Preferences extends PluginSettingTab {
         },
       },
       {
+        name: "跨设备高亮同步与阅读进度",
+        desc: "高亮和阅读进度可以独立启用。每台电脑使用相同的仓库同步目录。",
+        render: (row) => {
+          row.addButton((btn) => btn.setButtonText("管理同步").onClick(() => p.manageSync()));
+        },
+      },
+      {
         name: "备份与恢复",
         desc: "备份 EPUB、Markdown 和插件目录的 data.json。后者保留高亮、阅读进度及笔记绑定。",
         render: (row) => {
@@ -1336,6 +1621,10 @@ class Preferences extends PluginSettingTab {
     const steps = modal.contentEl.createEl("ol");
     for (const text of [
       "等待摘录写入完成，记录仍待翻译的任务，关闭 Obsidian。",
+      "已开启跨设备同步时，同时备份仓库内的 " +
+        this.host.highlights.folder +
+        "/ 下的 Highlights 和 Progress 目录，包括各设备的删除记录。",
+      "仅剩原书和完整摘录时，打开摘录笔记，运行「从 Markdown 摘录恢复高亮」，预览后选择恢复颜色和范围。",
       "完整备份仓库并包含隐藏配置目录。插件版本、设置和高亮位于 " +
         this.app.vault.configDir +
         "/plugins/" +

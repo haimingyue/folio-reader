@@ -106,6 +106,45 @@ const { chromium } = require("playwright"),
         result.splitCorrect && result.safe && result.img && result.cross && result.nav === 2,
       );
     }
+    const notes = await p.evaluate(async (bytes) => {
+      const book = await lib.Book.open(
+        Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0)).buffer, "notes",
+      );
+      const frame = document.createElement("iframe");
+      frame.setAttribute("sandbox", "allow-same-origin");
+      document.body.append(frame);
+      const d = frame.contentDocument;
+      d.body.replaceChildren(await book.chapter(0, d));
+      const refs = Array.from(d.querySelectorAll("[data-note-ref]"));
+      const texts = await Promise.all(refs.map((ref) => book.footnote(0, ref)));
+      const r = d.createRange();
+      r.setStart(d.querySelector("[data-anchor=first]").firstChild, 0);
+      r.setEnd(d.querySelector("[data-anchor=last]").firstChild, 5);
+      const clip = book.selection(0, r);
+      const exact = r.toString() === book.range(d, clip, 0).toString();
+      const hidden = d.querySelectorAll("aside[hidden]").length;
+      d.body.replaceChildren(await book.chapter(1, d));
+      const waves = d.querySelector("p").firstChild;
+      r.setStart(waves, 0);
+      r.setEnd(waves, 5);
+      const sentence = lib.wordContext(r, "Waves");
+      r.setEnd(waves.parentElement.lastChild, 1);
+      const includingMarker = lib.wordContext(r, "Waves");
+      const safe = !d.querySelector("[src^=http], [style*=url], [style*=position]");
+      const orphan = !d.querySelector("[data-anchor=unused]").hidden;
+      frame.remove();
+      return { texts, hidden, exact, excerpt: clip.text, sentence, includingMarker, safe, orphan };
+    }, (await sample("footnotes")).toString("base64"));
+    assert.deepEqual(notes.texts, [
+      "第一条注释，指早期的港口灯塔。", "第二条注释，指海图中的标记。",
+      "An endnote in another chapter.", "A quiet evening.\nSecond line",
+    ]);
+    assert.equal(notes.hidden, 3);
+    assert.ok(notes.exact && notes.safe && notes.orphan);
+    assert.ok(notes.excerpt.includes("灯光") && !notes.excerpt.includes("注释"));
+    assert.equal(notes.sentence.after.trim(), "broke against the rocks.");
+    assert.equal(notes.includingMarker.after.trim(), "broke against the rocks.");
+    console.log("FOOTNOTE MATCHING, CONTEXT, EXCERPT AND CFI OK");
     if (process.argv.includes("--published")) {
       const file = process.env.FOLIO_EPUB;
       if (!file || !file.toLowerCase().endsWith(".epub"))
@@ -133,7 +172,10 @@ const { chromium } = require("playwright"),
           // Published books also use divs, lists and inline wrappers for body text.
           const text = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
           let el;
-          while ((el = text.nextNode()) && el.textContent.trim().length < 80) continue;
+          while (
+            (el = text.nextNode()) &&
+            (el.textContent.trim().length < 80 || el.parentElement.closest("[hidden],[data-note-ref]"))
+          ) continue;
           if (!el) continue;
           const r = doc.createRange();
           r.setStart(el, 0);

@@ -71,6 +71,8 @@ module.exports = async (p, name, assert) => {
   };
   const notices = () => p.locator(".notice").allTextContents();
   const text = await frame.locator("p").first().textContent();
+  const erase = "删除高亮和对应摘录";
+  assert.equal(await p.evaluate(() => plugin.data.syncDelete), true);
   assert.equal(await p.evaluate(() => plugin.data.merge), true);
   await pick(0, 4, 15);
   const orig = await note();
@@ -93,11 +95,41 @@ module.exports = async (p, name, assert) => {
   assert.equal(await note(), orig);
   assert.deepEqual(await marks(), [first]);
   console.log("EXPAND, STABLE BLOCK ID, BACKLINK, CLOSED NOTE UNDO OK");
+  await p.evaluate(async () => {
+    await app.fileManager.renameFile(noteFile, "原摘录.md");
+    bookData.note = "另一篇.md";
+  });
+  await pick(0, 4, 15, erase);
+  assert.equal(await count(), 0, JSON.stringify(await notices()));
+  assert.equal((await marks()).length, 0);
+  await cmd("undo-delete");
+  assert.equal(await note(), orig);
+  assert.equal((await marks())[0].excerpt.path, "原摘录.md");
+  await p.evaluate(async () => {
+    await app.fileManager.renameFile(noteFile, "随笔.md");
+    bookData.note = noteFile.path;
+  });
   await pick(0, 12, 22);
   assert.ok((await note()).includes(text.slice(4, 22)));
   await pick(0, 6, 10, "蔷薇");
   assert.equal(await count(), 1);
   assert.equal((await marks()).length, 2);
+  const shared = await note();
+  const sharedMarks = await marks();
+  await pick(0, 4, 22, erase);
+  assert.equal((await marks()).length, 1);
+  assert.ok(
+    (await note()).includes("> " + text.slice(6, 10).trim() + " [↩]"),
+    JSON.stringify(await notices()),
+  );
+  assert.equal(
+    new URL((await note()).match(/\[↩\]\((.+?)\)/)[1]).searchParams.get("cfi"),
+    (await marks())[0].cfi,
+  );
+  await cmd("undo-delete");
+  assert.equal(await note(), shared);
+  assert.deepEqual(await marks(), sharedMarks);
+  console.log("RENAME AND REBIND, SHRINK SHARED EXCERPT AND UNDO OK");
   await pick(0, 0, 12, "蔷薇");
   assert.equal(await count(), 1);
   assert.ok((await note()).includes(text.slice(0, 22)));
@@ -222,6 +254,11 @@ module.exports = async (p, name, assert) => {
     plugin.automatic.enable(plugin.cloud.current());
   });
   await p.waitForTimeout(300);
+  const cited = await note();
+  await pick(1, 2, 8, erase);
+  assert.equal(await note(), cited);
+  assert.ok((await notices()).some((t) => t.includes("块引用")));
+  await cmd("undo-delete");
   const english = await frame.locator("p").nth(5).textContent();
   const waitCount = (n) => p.waitForFunction((n) => calls.length === n, n, { timeout: 5500 });
   const answer = async (i, t) => {
@@ -229,6 +266,19 @@ module.exports = async (p, name, assert) => {
     await p.waitForFunction((t) => editor.getValue().includes(t), t, { timeout: 5000 });
     await p.evaluate(() => plugin.writing);
   };
+  await pick(5, 0, 23);
+  await waitCount(1);
+  const pending = await note();
+  await pick(5, 0, 23, erase);
+  assert.ok(!(await note()).includes(english.slice(0, 23).trim()));
+  assert.ok(await p.evaluate(() => calls[0].signal.aborted));
+  await cmd("undo-delete");
+  await p.evaluate(() => calls.shift().finish("取消后不应回填"));
+  await p.evaluate(() => plugin.writing);
+  assert.equal(await note(), pending);
+  assert.equal(await p.evaluate(() => calls.length), 0);
+  await pick(5, 0, 23, erase);
+  console.log("DELETE ABORTS IN-FLIGHT TRANSLATION AND UNDO IGNORES LATE RESPONSE OK");
   await pick(5, 4, 12);
   await waitCount(1);
   await pick(5, 0, 23);
@@ -238,6 +288,13 @@ module.exports = async (p, name, assert) => {
   await answer(1, "译文甲");
   assert.ok(!(await note()).includes("不应出现"));
   const prior = await note();
+  await pick(5, 0, 23, erase);
+  assert.ok(!(await note()).includes("译文甲"));
+  assert.ok(!(await note()).includes(english.slice(0, 23).trim()));
+  await cmd("undo-delete");
+  assert.equal(await note(), prior);
+  assert.equal(await p.evaluate(() => calls.length), 2);
+  console.log("BLOCK REFERENCE PROTECTED, BILINGUAL DELETE AND UNDO WITHOUT RESEND OK");
   await pick(5, 15, 41);
   await waitCount(3);
   assert.equal(await p.evaluate(() => calls[2].text), english.slice(0, 41).trim());
@@ -246,6 +303,10 @@ module.exports = async (p, name, assert) => {
   await cmd("undo-merge");
   assert.equal(await note(), prior);
   await p.evaluate(() => editor.setValue(editor.getValue().replace("译文甲", "自己写的翻译")));
+  const translated = await note();
+  await pick(5, 0, 23, erase);
+  assert.equal(await note(), translated);
+  await cmd("undo-delete");
   await pick(5, 0, english.length);
   assert.ok((await note()).includes("自己写的翻译"));
   assert.equal(await p.evaluate(() => calls.length), 3);
@@ -271,6 +332,9 @@ module.exports = async (p, name, assert) => {
     editor.setValue(editor.getValue().replace("> 练习时要", "> 我的批注")),
   );
   const keep = await note();
+  await pick(4, 0, 4, erase);
+  assert.equal(await note(), keep);
+  await cmd("undo-delete");
   await pick(4, 0, 8);
   assert.equal(await note(), keep);
   await p.getByRole("button", { name: "单独摘录", exact: true }).click();
@@ -287,6 +351,14 @@ module.exports = async (p, name, assert) => {
   await pick(0, 36, 43);
   assert.equal(await note(), disabled);
   assert.ok((await marks()).some((m) => m.text === text.slice(32, 43)));
+  await pick(3, 0, 4, erase);
+  assert.ok(!(await note()).includes("> 2026 [↩]("));
+  await p.evaluate(() => editor.replaceRange("新评论\n", { line: 0, ch: 0 }));
+  const stale = await note();
+  await cmd("undo-delete");
+  assert.equal(await note(), stale);
+  assert.ok(!(await marks()).some((m) => m.text === "2026"));
+  console.log("MANUAL EDIT PROTECTION AND STALE DELETION UNDO OK");
   console.log(
     "LIVE UNION BACKLINK, STALE UNDO, OPTIONAL ADJACENCY, EDITED SOURCE CONFIRMATION AND HIGHLIGHT ONLY OK",
   );

@@ -28,7 +28,12 @@ export type Change = {
   reviewTranslation: boolean;
   translate: boolean;
 };
-export type Plan = { changes: Change[]; skipped: string[]; covered?: boolean };
+export type Plan = {
+  changes: Change[];
+  skipped: string[];
+  covered?: boolean;
+  coveredId?: string;
+};
 export type Options = {
   incoming?: Mark;
   adjacent?: boolean;
@@ -53,7 +58,7 @@ function chapter(a: Clip, b: Clip) {
   return a.book === b.book && a.chapter === b.chapter && a.section === b.section;
 }
 // Only feed this sweep verified spans in a single spine item. They are half-open.
-function components(entries: Member[], ranges: Ranges, adjacent = false) {
+export function components(entries: Member[], ranges: Ranges, adjacent = false) {
   const groups: Member[][] = [];
   let edge: Member | undefined;
   for (const span of entries.sort((a, b) => a.start - b.start || b.end - a.end)) {
@@ -70,7 +75,7 @@ function components(entries: Member[], ranges: Ranges, adjacent = false) {
   }
   return groups;
 }
-function combine(ranges: Ranges, group: Member[]) {
+export function combine(ranges: Ranges, group: Member[]) {
   const first = group[0],
     last = group.reduce((a, b) => (a.end >= b.end ? a : b));
   return first === last ? first.clip : ranges.union(first, last);
@@ -111,7 +116,7 @@ export function mergeMarks(
 
 // Only the exact generated original can be replaced. Retain the complete
 // Markdown tail of a hand-edited translation, including its line endings.
-function original(item: Extract, clip: Clip) {
+export function original(item: Extract, clip: Clip) {
   const params = new URL(item.url).searchParams;
   const expected = {
     ...clip,
@@ -244,7 +249,10 @@ export function planMerges(
         const next = buildChange(note, group, ranges, opts);
         if (typeof next === "string") plan.skipped.push(next);
         else if (next) plan.changes.push(next);
-        else plan.covered = true;
+        else {
+          plan.covered = true;
+          plan.coveredId = group.find((x) => x.item)?.item?.id;
+        }
       } catch {
         plan.skipped.push("无法核对合并范围");
       }

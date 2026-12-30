@@ -10,9 +10,16 @@ export type Locator = {
   section?: string;
 };
 export type Clip = Locator & { text: string; title: string; chapter: string };
-export type Mark = Clip & { id: string; color: Color; pending?: string };
+export type Mark = Clip & {
+  id: string;
+  color: Color;
+  pending?: string;
+  // Missing on pre-1.17 marks. null explicitly means no automatic excerpt.
+  excerpt?: { path: string; id: string } | null;
+};
 export type RecordBook = {
   path: string;
+  highlightCache?: import("./highlights.ts").Cache;
   note?: string;
   mergeAdjacent?: boolean;
   automaticFolder?: string;
@@ -22,6 +29,7 @@ export type RecordBook = {
 export type Library = {
   version: 2;
   auto: boolean;
+  syncDelete: boolean;
   merge: boolean;
   autoTranslations?: Record<string, string>;
   folder: string;
@@ -36,6 +44,7 @@ export function defaults(): Library {
   return {
     version: 2,
     auto: true,
+    syncDelete: true,
     merge: true,
     folder: "",
     size: 19,

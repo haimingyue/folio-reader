@@ -3,6 +3,8 @@ import type Folio from "./main";
 import { warn } from "./main";
 import { Book, chapterOf } from "./book";
 import { Sheet } from "./sheet";
+import { samePosition, type Position, type RemoteVisit } from "./positions";
+import { revealNote } from "./footnotes";
 import { identify, selectionLabels, toolbarTools, wordContext, type Tool } from "./selection";
 import { keyboardToolbar, placeToolbar } from "./toolbar";
 import { showDefinition } from "./lexicon";
@@ -54,6 +56,7 @@ export class Reader extends FileView {
   private count!: HTMLElement;
 
   private popup!: HTMLElement;
+  private footnote?: { panel: HTMLElement; ref: HTMLElement };
   private activeSheet?: Sheet;
   private selectedText = false;
   private previous!: HTMLButtonElement;
@@ -71,13 +74,27 @@ export class Reader extends FileView {
 
   private loading: Promise<void> = Promise.resolve();
   private ratio = 0;
+  private reminder?: HTMLElement;
+  private reminderFor?: RemoteVisit;
+  private resumeOnOpen = false;
+  private progressTimer = 0;
+  private progressTime = 0;
+  private resuming = false;
   constructor(
     leaf: WorkspaceLeaf,
     private host: Folio,
   ) {
     super(leaf);
     this.registerDomEvent(this.contentEl.ownerDocument, "pointerdown", (e) => {
+      if (this.footnote?.panel.contains(e.target as Node)) return;
       if (this.popup && !this.popup.contains(e.target as Node)) this.dismiss();
+    });
+    this.registerDomEvent(this.contentEl.ownerDocument, "keydown", (e) => {
+      if (e.key === "Escape" && this.footnote) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeFootnote(true);
+      }
     });
   }
   getViewType() {
@@ -110,11 +127,20 @@ export class Reader extends FileView {
       marks: [],
     };
     this.record.path = file.path;
+    this.host.highlights.opened(book.hash);
     this.mount(book);
     const pos = this.record.position;
     await this.render(pos?.index ?? 0, pos?.ratio ?? 0);
+    if (this.epoch === version) {
+      this.resumeOnOpen = this.host.highlights.mode === "auto";
+      this.host.progress.opened(this);
+    }
   }
   private cleanup() {
+    this.flushPosition();
+    this.host.progress.detach(this);
+    this.resumeOnOpen = false;
+    this.resuming = false;
     this.unsubscribeTasks?.();
     this.unsubscribeTasks = undefined;
     this.epoch++;
@@ -220,6 +246,7 @@ export class Reader extends FileView {
     );
   }
   private dismiss(clear = false) {
+    this.closeFootnote();
     this.cancelTranslation?.();
     this.cancelTranslation = undefined;
     window.clearTimeout(this.selectionTimer);
@@ -236,12 +263,62 @@ export class Reader extends FileView {
       if (focused) sheet.frame.focus({ preventScroll: true });
     }
   }
+  private closeFootnote(focus = false) {
+    const note = this.footnote;
+    if (!note) return;
+    this.footnote = undefined;
+    note.panel.remove();
+    note.ref.setAttribute("aria-expanded", "false");
+    if (focus && note.ref.isConnected) note.ref.focus({ preventScroll: true });
+  }
+  private async showFootnote(sheet: Sheet, ref: HTMLElement, keyboard: boolean) {
+    if (!this.book || this.busy || !ref.isConnected) return;
+    this.dismiss();
+    this.toc.hidden = true;
+    const panel = this.stage.createDiv("folio-footnote");
+    this.footnote = { panel, ref };
+    panel.hidden = true;
+    panel.setAttrs({ role: "dialog", "aria-label": "脚注" });
+    const text = await this.book.footnote(sheet.index, ref).catch(() => "");
+    if (panel !== this.footnote?.panel) return;
+    if (!text || !ref.isConnected) {
+      this.closeFootnote();
+      const target = resolvePath(this.book.spine[sheet.index], ref.dataset.ref ?? "");
+      if (target && ref.isConnected)
+        await this.render(this.book.spine.indexOf(target.path), 0, target.anchor);
+      else new Notice("未找到脚注内容");
+      return;
+    }
+    const head = panel.createDiv("folio-footnote-head");
+    head.createSpan({ text: "脚注" });
+    button(head, "copy", "复制脚注", async () => {
+      await navigator.clipboard.writeText(text);
+      new Notice("已复制脚注");
+    });
+    const close = button(head, "x", "关闭脚注", () => this.closeFootnote(true));
+    const body = panel.createDiv({ cls: "folio-footnote-text", text });
+    body.tabIndex = 0;
+    body.dir = "auto";
+    const range = sheet.doc.createRange();
+    range.selectNode(ref);
+    panel.hidden = false;
+    placeToolbar(panel, this.stage, sheet, range);
+    if (panel.hidden) {
+      this.closeFootnote();
+      return;
+    }
+    ref.setAttribute("aria-expanded", "true");
+    if (keyboard) close.focus({ preventScroll: true });
+  }
   private makeSheet(book: Book) {
     const sheet = new Sheet(this.sheets, book.title),
       d = sheet.doc;
     d.addEventListener("scroll", () => {
+      if (this.footnote?.ref.ownerDocument === d) this.closeFootnote();
       if (sheet === this.left && !sheet.pages && !this.busy) {
+        const before = this.ratio;
         this.update();
+        if (this.ratio !== before && sheet.frame.clientWidth) this.moved(true);
         // A scroll event may arrive after selectionchange but before the
         // debounced toolbar is placed, e.g. when extending a selection.
         if (this.activeSheet === sheet) this.dismiss();
@@ -288,12 +365,17 @@ export class Reader extends FileView {
       this.selected(sheet);
     });
     d.addEventListener("click", (e) => {
-      if (!d.getSelection()?.isCollapsed) return;
+      const ref = (e.target as Element)?.closest<HTMLElement>("[data-note-ref]");
       const a = (e.target as Element)?.closest("[data-ref]");
+      if (ref || a) e.preventDefault();
+      if (!d.getSelection()?.isCollapsed) return;
+      if (ref) {
+        void this.showFootnote(sheet, ref, e.detail === 0).catch(warn);
+        return;
+      }
       if (a) {
-        e.preventDefault();
         const t = resolvePath(book.spine[sheet.index], a.getAttribute("data-ref")!);
-        if (t) void this.render(book.spine.indexOf(t.path), 0, t.anchor).catch(warn);
+        if (t) void this.navigate(book.spine.indexOf(t.path), t.anchor).catch(warn);
         return;
       }
       // A nested word should still be accessible inside an outer highlight.
@@ -325,6 +407,14 @@ export class Reader extends FileView {
     });
     d.addEventListener("keydown", (e) => {
       if (e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
+      if (e.key === "Enter" || e.key === " ") {
+        const ref = d.activeElement?.closest<HTMLElement>("[data-note-ref]");
+        if (ref) {
+          e.preventDefault();
+          void this.showFootnote(sheet, ref, true).catch(warn);
+          return;
+        }
+      }
       if (e.key === "Tab") {
         if (this.popup.hidden && !d.getSelection()?.isCollapsed) {
           window.clearTimeout(this.selectionTimer);
@@ -466,6 +556,7 @@ export class Reader extends FileView {
           delete b.automaticFolder;
         });
       item("查看本书高亮", () => this.toggleToc(true));
+      item("从 Markdown 摘录恢复高亮", () => this.host.chooseRecovery(this));
     } else {
       item("增大字号 · " + data.size + " px", () => {
         data.size = Math.min(38, data.size + 1);
@@ -494,6 +585,7 @@ export class Reader extends FileView {
       );
       menu.addSeparator();
       item("自动适应窗口", () => this.setMode(false, true), data.adaptive);
+      item("查看其他设备的阅读进度", () => this.host.progress.check(this));
       item("滚动阅读", () => this.setMode(false), !data.adaptive && !data.pages);
       item("分页阅读", () => this.setMode(true), !data.adaptive && data.pages);
     }
@@ -547,7 +639,7 @@ export class Reader extends FileView {
           list,
           "",
           entry.label,
-          () => this.render(entry.index, 0, entry.anchor),
+          () => this.navigate(entry.index, entry.anchor),
           entry.label,
         );
         btn.toggleClass("is-current", entry.index === this.index);
@@ -636,6 +728,19 @@ export class Reader extends FileView {
   }
   private async turn(dir: number) {
     if (this.busy || !this.book) return;
+    const before = this.index,
+      ratio = this.ratio,
+      version = this.epoch;
+    await this.turnPage(dir);
+    if (version === this.epoch && (this.index !== before || this.ratio !== ratio)) this.moved();
+  }
+  private async navigate(index: number, anchor: string) {
+    const version = this.epoch;
+    await this.render(index, 0, anchor);
+    if (version === this.epoch) this.moved();
+  }
+  private async turnPage(dir: number) {
+    if (this.busy || !this.book) return;
     const left = this.left,
       off = left.pages ? left.win.scrollX : left.win.scrollY;
     this.dismiss();
@@ -678,6 +783,7 @@ export class Reader extends FileView {
     anchor = "",
     loc?: Locator,
     shift = 0,
+    resume = false,
   ): Promise<void> {
     const id = ++this.request,
       book = this.book!,
@@ -700,20 +806,36 @@ export class Reader extends FileView {
       // Turning back over a one-page chapter needs the preceding page on the left.
       if (shift < 0 && this.right && s.last === 0 && index > 0)
         return await this.render(index - 1, 1);
+      // An existing backlink or TOC entry can point into the footnote itself.
+      // Reveal just that note before measuring the new page layout.
+      const target = anchor
+        ? Array.from(d.querySelectorAll<HTMLElement>("[data-anchor]")).find(
+            (e) => e.dataset.anchor === anchor,
+          )
+        : undefined;
+      if (target) revealNote(target);
+      let selection: Range | undefined;
+      if (loc)
+        try {
+          selection = book.range(d, loc, index);
+        } catch (e) {
+          if (!resume) throw e;
+        }
+      if (selection) {
+        revealNote(selection.startContainer);
+        revealNote(selection.endContainer);
+      }
+      // A jump into a previously collapsed note can change the page breaks.
+      if (this.right?.index === index) this.right.index = -1;
       this.paint();
       this.place(ratio);
       if (s.pages && shift) s.go(Math.max(0, s.page + shift));
-      if (anchor) {
-        const el = Array.from(d.querySelectorAll<HTMLElement>("[data-anchor]")).find(
-          (e) => e.dataset.anchor === anchor,
-        );
-        if (el) s.reveal(el.getBoundingClientRect());
-      }
-      if (loc) {
-        const r = book.range(d, loc, index),
+      if (target) s.reveal(target.getBoundingClientRect());
+      if (selection && (!resume || selection.getClientRects().length)) {
+        const r = selection,
           box = r.getClientRects()[0];
         if (!box) throw Error("找不到原文选区");
-        s.reveal(box);
+        s.reveal(box, resume ? 0 : 0.28);
         const w = s.win;
         w.CSS.highlights.set("locate", new w.Highlight(r));
         this.flash = window.setTimeout(() => w.CSS.highlights.delete("locate"), 2600);
@@ -727,13 +849,166 @@ export class Reader extends FileView {
   async jump(loc: Locator) {
     await this.loading;
     if (!this.book || loc.book !== this.book.hash) throw Error("原书版本不一致");
+    this.resumeOnOpen = false;
+    this.flushPosition();
+    this.clearReminder();
     await this.render(chapterOf(loc.cfi), 0, "", loc);
+  }
+  private positionAnchor(): Position {
+    const fallback = { index: this.index, ratio: this.ratio };
+    const pin = this.pin;
+    if (
+      !this.book ||
+      !pin ||
+      !pin.startContainer.isConnected ||
+      pin.startContainer.nodeType !== 3
+    )
+      return fallback;
+    const text = pin.startContainer.textContent ?? "";
+    if (!text.length) return fallback;
+    try {
+      const r = pin.cloneRange();
+      let from = Math.min(pin.startOffset, text.length - 1);
+      if (from > 0 && /[\uDC00-\uDFFF]/.test(text[from])) from--;
+      r.setStart(pin.startContainer, from);
+      r.setEnd(pin.startContainer, Math.min(text.length, from + 16));
+      const { cfi, check } = this.book.selection(this.index, r);
+      return { ...fallback, cfi, check };
+    } catch {
+      return fallback;
+    }
+  }
+  private moved(scroll = false) {
+    if (!this.book || this.resuming) return;
+    this.resumeOnOpen = false;
+    this.clearReminder();
+    if (!this.host.highlights.mode) return;
+    this.progressTime = Date.now();
+    window.clearTimeout(this.progressTimer);
+    if (scroll) this.progressTimer = window.setTimeout(() => this.flushPosition(), 300);
+    else this.flushPosition();
+  }
+  cancelPosition() {
+    window.clearTimeout(this.progressTimer);
+    this.progressTime = 0;
+    this.resumeOnOpen = false;
+  }
+  private flushPosition() {
+    const time = this.progressTime;
+    this.cancelPosition();
+    if (time && this.book && this.host.highlights.mode) {
+      this.host.progress.remember(this.book.hash, {
+        ...this.positionAnchor(),
+        time,
+        chapter: this.book.label(this.index).slice(0, 256),
+      });
+    }
+  }
+  checkedProgress() {
+    if (this.stage?.clientWidth) this.resumeOnOpen = false;
+  }
+  clearReminder() {
+    this.reminder?.remove();
+    this.reminder = undefined;
+    this.reminderFor = undefined;
+  }
+  offerProgress(visit: RemoteVisit, manual: boolean) {
+    const book = this.book;
+    if (
+      !book ||
+      this.busy ||
+      this.resuming ||
+      !this.stage.clientWidth ||
+      !this.host.highlights.mode
+    )
+      return;
+    if (
+      !manual &&
+      (this.progressTime >= visit.time || samePosition(this.positionAnchor(), visit))
+    ) {
+      this.clearReminder();
+      return;
+    }
+    if (
+      !manual &&
+      this.reminderFor?.device === visit.device &&
+      this.reminderFor.time === visit.time
+    )
+      return;
+    this.clearReminder();
+    const accept = async () => {
+      if (this.book !== book || !this.host.highlights.mode || this.busy) return;
+      this.clearReminder();
+      this.resumeOnOpen = false;
+      this.flushPosition();
+      this.resuming = true;
+      const { index, ratio, cfi, check } = visit;
+      const loc =
+        cfi && check ? { book: book.hash, path: this.record!.path, cfi, check } : undefined;
+      try {
+        await this.render(index, ratio, "", loc, 0, true);
+        if (this.book === book) this.host.progress.acknowledge(book.hash, visit);
+      } finally {
+        this.resuming = false;
+      }
+    };
+    if (
+      !manual &&
+      this.resumeOnOpen &&
+      this.host.highlights.mode === "auto" &&
+      this.app.workspace.getActiveViewOfType(Reader) === this &&
+      !this.activeSheet &&
+      !this.footnote &&
+      this.toc.hidden
+    ) {
+      void accept()
+        .then(() => new Notice("已接续 " + visit.name + " 的阅读进度"))
+        .catch(warn);
+      return;
+    }
+    this.reminderFor = visit;
+    const prompt = (this.reminder = this.stage.createDiv("folio-resume"));
+    prompt.setAttrs({ role: "region", "aria-label": "其他设备的阅读进度" });
+    const details = prompt.createDiv();
+    details.setAttribute("aria-live", "polite");
+    details.createEl("strong", {
+      text: visit.name + " · " + (visit.chapter || book.label(visit.index)),
+    });
+    details.createEl("small", {
+      text:
+        new Date(visit.time).toLocaleString() +
+        " · 章内 " +
+        Math.round(visit.ratio * 100) +
+        "%",
+    });
+    const actions = prompt.createDiv("folio-resume-actions");
+    const stay = actions.createEl("button", { text: "留在当前位置" });
+    stay.onclick = () => {
+      this.resumeOnOpen = false;
+      this.host.progress.acknowledge(book.hash, visit);
+      this.clearReminder();
+    };
+    actions.createEl("button", { text: "跳转到最新进度", cls: "mod-cta" }).onclick = () =>
+      void accept().catch(warn);
+    prompt.onkeydown = (e) => {
+      if (e.key === "Escape") stay.click();
+    };
   }
   ranges(cfi: string) {
     const index = chapterOf(cfi);
     const sheet = [this.left, this.right].find((s) => s?.index === index);
     if (this.book && this.record && sheet && !this.busy)
       return this.book.ranges(index, sheet.doc, this.record.path);
+  }
+  get edition() {
+    return this.book;
+  }
+  refreshHighlights() {
+    if (!this.book || !this.record || !this.left) return;
+    if (this.toc && !this.toc.hidden && this.toc.dataset.tab === "true")
+      this.toggleToc(true, true);
+    if (!this.popup.hidden && !this.selectedText) this.dismiss();
+    this.paint();
   }
   paint() {
     this.left.paint(this.book!, this.record!.marks, this.hiddenMarks);
@@ -788,7 +1063,8 @@ export class Reader extends FileView {
     const swatches = pop.createDiv("folio-swatches");
     colors.forEach((color, i) => {
       const btn = button(swatches, "", colorNames[i], () => {
-        if (!pop.isConnected || panel.hidden) return;
+        if (!pop.isConnected || panel.hidden || (existing && !b.marks.includes(existing)))
+          return;
         if (existing) {
           const previous = { ...existing };
           existing.color = color;
@@ -800,7 +1076,7 @@ export class Reader extends FileView {
               previous,
             );
         } else {
-          const m: Mark = { ...c, color, id: crypto.randomUUID() };
+          const m: Mark = { ...c, color, id: crypto.randomUUID(), excerpt: null };
           b.marks.push(m);
           b.marks.sort(compareSource);
           if (host.data.auto) {
@@ -885,11 +1161,11 @@ export class Reader extends FileView {
             "改投",
           );
       }
-      button(pop, "trash-2", "删除高亮，保留摘录", () => {
-        b.marks = b.marks.filter((m) => m !== existing);
+      const sync = host.syncDeletion(existing);
+      button(pop, "trash-2", sync ? "删除高亮和对应摘录" : "删除高亮，保留摘录", () => {
+        const ranges = this.book!.ranges(sheet.index, sheet.doc, b.path);
         close();
-        this.paint();
-        return host.persist();
+        return host.deleteHighlight(b, existing, ranges);
       });
     }
     const place = () => placeToolbar(panel, this.stage, sheet, r);

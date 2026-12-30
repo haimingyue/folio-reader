@@ -96,6 +96,20 @@ module.exports = async (p, assert) => {
   await p.waitForTimeout(400);
   await verifySecond();
   await field(repeated).click({ position: { x: 30, y: 15 } });
+  await btn("删除高亮和对应摘录").click();
+  await flush();
+  assert.equal((await data()).marks.length, 2);
+  assert.ok(
+    !(await note("另一篇.md")).includes("^folio-e1b87c3b-fbb2-4d93-8338-b0aa8d8c32b3"),
+    JSON.stringify(await p.locator(".notice").allTextContents()),
+  );
+  assert.ok((await note("另一篇.md")).includes("obsidian://folio-reader?"));
+  await p.locator(".folio-undo").last().click();
+  await flush();
+  assert.equal((await data()).marks.length, 3);
+  assert.equal(await note("另一篇.md"), legacy);
+  await p.evaluate(() => { window.folio.data.syncDelete = false; });
+  await field(repeated).click({ position: { x: 30, y: 15 } });
   await btn("删除高亮，保留摘录").click();
   await flush();
   assert.equal((await data()).marks.length, 2);
@@ -110,6 +124,7 @@ module.exports = async (p, assert) => {
   });
   await verifySecond();
   assert.equal((await data()).marks.length, 2);
+  assert.equal(await p.evaluate(() => window.folio.data.syncDelete), false);
   assert.equal(await note("另一篇.md"), legacy);
   console.log("OFFLINE 1.3.0 UPGRADE, SPLIT REUSE AND DUPLICATE SENTENCE OK");
 
@@ -303,7 +318,7 @@ module.exports = async (p, assert) => {
   const generated = (await data()).note;
   await side.click();
   await p.waitForFunction(
-    (name) => !!window.folio.editorFor(app.vault.getFileByPath(name)),
+    (name) => window.folio.editorFor(app.vault.getFileByPath(name))?.getValue().includes("Reading takes patience."),
     generated,
   );
   await p.evaluate(

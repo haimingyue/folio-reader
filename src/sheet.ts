@@ -1,4 +1,5 @@
 import { pageStyle } from "./page";
+import { finishNoteIcons } from "./footnotes";
 import { colors, type Library, type Mark } from "./core";
 import { chapterOf, type Book } from "./book";
 
@@ -67,6 +68,7 @@ export class Sheet {
       /^(版权(?:信息|页|声明)?|Copyright(?: Page)?|出版信息)$/i.test(label.trim()),
     );
     await Promise.allSettled(Array.from(d.images, (i) => i.decode()));
+    finishNoteIcons(d);
   }
   paint(book: Book, marks: Mark[], hidden: boolean) {
     const w = this.win;

@@ -115,6 +115,58 @@ module.exports = async function sample(lang = "zh", old = false, spread = false)
       "base64",
     ),
   );
+  if (lang === "footnotes") {
+    zip.file(
+      "OPS/marker.png",
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAS0lEQVR4nGNgwAHCKub+R8a41BHUSLRBhDQSNAibIhggaAAuW/AZgGIIqc5HMQCfAkIuABsyDAygaSwQbQDFCYkqSZnizETIIFzqAG1S69R17cv1AAAAAElFTkSuQmCC",
+        "base64",
+      ),
+    );
+    zip.file("OPS/bad.png", "not a valid image");
+    const icon = (alt, size) =>
+      '<sup><a epub:type="noteref" href="#dup"><img class="epub-footnote" src="marker.png" width="' +
+      size +
+      '" alt="' +
+      alt +
+      '"/></a></sup>';
+    const body = (text) => '<aside epub:type="footnote" id="dup">' + text + "</aside>";
+    zip.file(
+      "OPS/one.xhtml",
+      wrap(
+        "<h1>窗边的灯塔</h1>" +
+          body("第一条注释，指早期的港口灯塔。") +
+          '<p id="first">黄昏时，海面上的雾薄了。' +
+          icon("第一条注释，指早期的港口灯塔。", 10) +
+          "灯光照亮了岸边的小路。</p>" +
+          body("第二条注释，指海图中的标记。") +
+          '<p id="last">我们在旧海图上找到了记号。' +
+          icon("第二条注释，指海图中的标记。", 11) +
+          "</p>" +
+          '<p>Across chapters <a role="doc-noteref" href="two.xhtml#note">[1]</a> and a <a href="two.xhtml#second">regular link</a>.</p>' +
+          '<p>城外没有路灯。<a epub:type="noteref" href="#inline">②</a>我们听着潮声回家。</p>' +
+          '<aside id="inline" role="doc-footnote"><p>A <i>quiet</i> evening.</p><p>Second line <a role="doc-backlink" href="#first">↩</a></p></aside>' +
+          '<p>小图 <img width="36" height="900" alt="标尺" src="dot.png"/> <img style="width: 2em; color:red; background:url(https://example.invalid)" alt="示意" src="dot.png"/></p>',
+      ),
+    );
+    zip.file(
+      "OPS/two.xhtml",
+      wrap(
+        '<h1 id="second">On the shore</h1><p>Waves <sup><a role="doc-noteref" href="#local">2</a></sup> broke against the rocks.</p>' +
+          '<aside id="local" epub:type="footnote">The tide was coming in.</aside>' +
+          '<aside id="note" epub:type="endnote">An endnote in another chapter.</aside>' +
+          '<p><a href="#orphan" epub:type="noteref"><img class="epub-footnote" width="800" alt="注释备用文字" src="marker.png"/></a> 远处的潮水涌来。</p>' +
+          '<p>潮汐表<a epub:type="noteref" href="#tide"><img src="bad.png"/></a>与灯塔<a epub:type="noteref" href="#missing"><img src="https://example.invalid/missing.png" alt="另一条说明"/></a>。</p>' +
+          '<aside role="doc-footnote" id="tide">潮汐观测记录</aside>' +
+          '<p><a epub:type="noteref" href="#long">长注</a></p><aside id="long" epub:type="footnote">' +
+          filler.repeat(10) +
+          "</aside>" +
+          '<p><img width="900" src="dot.png" alt="插图甲"/></p>' +
+          '<img src="dot.png" width="12px;display:none" style="width:calc(10px + 1em);position:fixed" alt="测试图"/>' +
+          '<aside epub:type="footnote" id="unused">Unreferenced material must remain readable.</aside>',
+      ),
+    );
+  }
   if (lang === "tools") {
     zip.file(
       "OPS/one.xhtml",

@@ -34,6 +34,29 @@ module.exports = async (p, assert) => {
   const live = p.locator(".is-live-preview .folio-return").first();
   await live.waitFor();
   assert.ok((await live.getAttribute("data-folio-href")).includes("&epub="));
+  // Start with only a legacy excerpt and its EPUB. Do not prime the book
+  // index by following the link or opening the reader before recovery.
+  assert.deepEqual(
+    await p.evaluate(() => Object.keys(app.plugins.plugins["folio-reader"].data.books)),
+    [],
+  );
+  await p.evaluate(() => app.commands.executeCommandById("folio-reader:restore-highlights"));
+  const modal = p.locator(".modal").filter({ hasText: "从 Markdown 摘录恢复高亮" });
+  await modal.getByText("恢复所选高亮").click();
+  await p.waitForFunction(
+    () => Object.values(app.plugins.plugins["folio-reader"].data.books)[0]?.marks.length === 1,
+  );
+  const recovered = await p.evaluate(async () => {
+    const plugin = app.plugins.plugins["folio-reader"];
+    await plugin.writing;
+    return Object.values(plugin.data.books)[0].marks[0];
+  });
+  const params = new URL(original.match(/obsidian:\/\/[^)]+/)[0]).searchParams;
+  assert.equal(recovered.cfi, params.get("cfi"));
+  assert.equal(recovered.book, params.get("book"));
+  assert.equal(recovered.excerpt, null);
+  assert.equal(await p.evaluate(() => testLeaf.view.editor.getValue()), original);
+  console.log("LEGACY MARKDOWN RECOVERY WITHOUT DATA.JSON OR AN OPEN READER OK");
   // Simulate a theme / editor with no .cm-link wrapper.
   await live.evaluate((el) => el.closest(".cm-link")?.classList.remove("cm-link"));
   await live.click({ modifiers: ["Meta"] });

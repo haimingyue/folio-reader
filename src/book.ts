@@ -2,6 +2,13 @@ import JSZip from "jszip";
 import CFI from "epubjs/src/epubcfi";
 import { checksum, fingerprint, localPath, resolvePath, type Locator } from "./core";
 import type { Ranges, Span } from "./merge";
+import {
+  excerptFragment,
+  layoutElement,
+  linkNotes,
+  omitFromExcerpt,
+  readNote,
+} from "./footnotes";
 
 type Entry = { path: string; label: string; anchor: string; index: number };
 const allowed = new Set(
@@ -156,6 +163,7 @@ export class Book {
       const kind = tag === "image" ? "img" : allowed.has(tag) ? tag : "span";
       const dest = d.createElement(kind);
       parent.appendChild(dest);
+      layoutElement(el, dest);
       if (el.id || attr(el, "name")) dest.dataset.anchor = el.id || attr(el, "name");
       if (/^(rtl|ltr|auto)$/.test(attr(el, "dir"))) dest.dir = attr(el, "dir");
       // Keep safe alignment hints without importing publisher styles or changing CFI nodes.
@@ -178,10 +186,7 @@ export class Book {
           path,
           attr(el, "src") || attr(el, "href") || attr(el, "xlink:href"),
         );
-        if (!t) {
-          img.alt = "";
-          img.hidden = true;
-        }
+        if (!t) img.hidden = true;
         if (t && imagesEnabled)
           jobs.push(async () => {
             const ext = t.path.split(".").pop()!.toLowerCase();
@@ -202,7 +207,19 @@ export class Book {
         /* keep alt text */
       }
     content.normalize();
+    linkNotes(content, path);
     return content;
+  }
+  async footnote(index: number, ref: HTMLElement) {
+    const target = resolvePath(this.spine[index], ref.dataset.ref ?? "");
+    const doc = ref.ownerDocument;
+    if (ref.dataset.noteRef === "chapter" && target) {
+      const i = this.spine.indexOf(target.path);
+      if (i < 0) return "";
+      const detached = doc.implementation.createHTMLDocument("");
+      return readNote(await this.chapter(i, detached, false), ref, target.anchor);
+    }
+    return readNote(doc, ref, target?.anchor ?? "");
   }
   // A spine item can hold several TOC destinations, or continue the previous chapter.
   // Resolve the nearest preceding anchor in document order, independent of navigation.
@@ -240,12 +257,19 @@ export class Book {
   }
   selection(index: number, range: Range) {
     const doc = range.startContainer.ownerDocument!;
+    const ancestor = range.commonAncestorContainer;
+    const parent = ancestor.nodeType === 1 ? (ancestor as Element) : ancestor.parentElement;
+    if (parent?.closest("[data-note-ref]")) throw Error("请选择正文文字");
     // Browser selections sometimes end at an element boundary. Canonicalize to text nodes.
     if (range.startContainer.nodeType !== 3 || range.endContainer.nodeType !== 3) {
       const walker = doc.createTreeWalker(doc.body, 4);
       let first: Node | undefined, last: Node | undefined;
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        if (range.intersectsNode(n) && n.textContent) {
+        if (
+          range.intersectsNode(n) &&
+          n.textContent &&
+          !n.parentElement?.closest(omitFromExcerpt)
+        ) {
           first ??= n;
           last = n;
         }
@@ -263,14 +287,18 @@ export class Book {
     const offset = prefix.toString().length;
     if (cfi.length > 4096) throw Error("此处文档结构过深，请缩小选区");
     this.range(doc, { cfi, check }, index);
-    const fragment = range.cloneContents();
+    // Keep the raw source for the CFI and checksum, but omit collapsed
+    // references from excerpts, translations and card drafts.
+    const fragment = excerptFragment(range);
     for (const b of fragment.querySelectorAll("p,div,li,h1,h2,h3,h4,h5,h6,br,blockquote"))
       b.after("\n");
+    const visible = fragment.textContent?.trim();
+    if (!visible) throw Error("请选择正文文字");
     return {
       cfi,
       offset,
       check,
-      text: (fragment.textContent || text).trim(),
+      text: visible,
       book: this.hash,
       title: this.title,
       ...this.chapterAt(index, range),

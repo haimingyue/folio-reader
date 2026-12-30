@@ -1,5 +1,29 @@
 # Folio Reader
 
+## 1.20.0
+
+Share reading progress independently of highlights through your existing vault sync tool. Choose a reminder or resume on open. While reading, new positions always prompt first. Restore verified highlights from Markdown excerpts with a preview, a color choice and undo.
+
+新增可选的跨设备阅读进度同步。可先提醒再跳转，也可在打开书籍时自动接续。阅读中收到新位置时会先询问。支持从 Markdown 摘录核对原书并恢复高亮，可预览、选色和撤销。
+
+## 1.19.0
+
+Opt in to cross-device highlights on each desktop. Folio Reader imports existing highlights and reconciles additions, colors, deletions and undo through ordinary vault files. Your vault sync tool handles transfer. Receiving a change does not modify notes, send translations or write to Anki.
+
+新增可选的跨设备高亮同步。每台电脑单独开启，支持已有高亮迁移、离线新增、改色、删除和撤销。仓库同步工具负责传输文件，接收高亮时不改写笔记、不触发翻译或制卡。
+
+## 1.18.0
+
+EPUB footnotes now open in a small, copyable popover. Paired text notes collapse in place. Superscript markers and ordinary illustrations use separate sizing rules. Excerpts omit collapsed notes while retaining the original locations for highlights and backlinks.
+
+EPUB 脚注改用小上标，点击即可在当前页阅读和复制。已配对的同章文字注释默认收起，普通插图按比例适应页面。摘录会略过收起的注释，已有高亮和回链沿用原文定位。
+
+## 1.17.0
+
+Deleting a highlight now removes its verified automatic excerpt by default. Turn this off in settings to keep excerpts. Shared quotes follow the remaining highlights. Edited text, manual excerpts and referenced blocks are protected. Undo the last deletion from the notice or command palette.
+
+默认开启「删除高亮时同步删除摘录」，可在设置中关闭。共用摘录按剩余高亮更新。手动摘录、手改内容和有块引用的摘录会保留。可通过提示或命令面板撤销上一次删除。升级不会清理以前保留下来的摘录。
+
 ## 1.16.0
 
 Overlapping automatic EPUB excerpts now merge by source position. Extend a highlight to update its quote and backlink, keep different highlight colors, and undo a merge. Preview cleanup of older excerpts in one note at a time. Edited originals and competing block references are protected.
